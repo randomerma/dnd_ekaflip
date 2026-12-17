@@ -36,6 +36,7 @@
       lastWonderCardId: null,
       conditions: [],
       customBuffs: [],
+      notes: [],
       coins: { ...DATA.basics.startingCoins },
       turnFlags: { actionSurgeUsed: false, overloadUsed: false },
       log: [],
@@ -46,8 +47,116 @@
   let toastTimer = null;
   let cloudSaveTimer = null;
   let serverSaveTimer = null;
+  let editingNoteId = null;
+  let pendingFiles = [];
+  let noteFilterTag = 'Все';
+  let cachedFilesMap = new Map();
+  let activeObjectUrls = [];
 
   const $ = (id) => document.getElementById(id);
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function formatBytes(bytes) {
+    const n = Number(bytes) || 0;
+    if (n < 1024) return `${n} Б`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} КБ`;
+    return `${(n / (1024 * 1024)).toFixed(2)} МБ`;
+  }
+
+  function formatDateTime(ts) {
+    if (!ts) return '';
+    const d = new Date(ts);
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const hh = String(d.getHours()).padStart(2, '0');
+    const min = String(d.getMinutes()).padStart(2, '0');
+    return `${dd}.${mm} ${hh}:${min}`;
+  }
+
+  // -------------------------------------------------------------------------
+  // IndexedDB Storage for Note File Attachments
+  // -------------------------------------------------------------------------
+  const NotesFileDB = (function () {
+    const DB_NAME = 'ecaflip_notes_files_v1';
+    const STORE_NAME = 'files';
+    let dbPromise = null;
+
+    function openDb() {
+      if (dbPromise) return dbPromise;
+      dbPromise = new Promise((resolve, reject) => {
+        if (!window.indexedDB) {
+          reject(new Error('IndexedDB unavailable'));
+          return;
+        }
+        const req = window.indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(STORE_NAME)) {
+            const store = db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+            store.createIndex('noteId', 'noteId', { unique: false });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error || new Error('IndexedDB error'));
+      });
+      return dbPromise;
+    }
+
+    async function runTx(mode, fn) {
+      const db = await openDb();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, mode);
+        const store = tx.objectStore(STORE_NAME);
+        const req = fn(store);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    return {
+      putFile(record) {
+        return runTx('readwrite', (store) => store.put(record));
+      },
+      getAllFiles() {
+        return runTx('readonly', (store) => store.getAll()).catch(() => []);
+      },
+      getFile(id) {
+        return runTx('readonly', (store) => store.get(id)).catch(() => null);
+      },
+      deleteFile(id) {
+        return runTx('readwrite', (store) => store.delete(id)).catch(() => {});
+      },
+      async deleteFilesByNote(noteId) {
+        try {
+          const db = await openDb();
+          await new Promise((resolve, reject) => {
+            const tx = db.transaction(STORE_NAME, 'readwrite');
+            const store = tx.objectStore(STORE_NAME);
+            const idx = store.index('noteId');
+            const req = idx.openCursor(IDBKeyRange.only(noteId));
+            req.onsuccess = (e) => {
+              const cursor = e.target.result;
+              if (cursor) {
+                cursor.delete();
+                cursor.continue();
+              } else {
+                resolve();
+              }
+            };
+            req.onerror = () => reject(req.error);
+          });
+        } catch {}
+      },
+    };
+  })();
 
   function fmtSigned(n) {
     return n >= 0 ? `+${n}` : `${n}`;
@@ -115,6 +224,7 @@
       turnFlags: { ...def.turnFlags, ...(raw.turnFlags || {}) },
       conditions: Array.isArray(raw.conditions) ? raw.conditions : [],
       customBuffs: Array.isArray(raw.customBuffs) ? raw.customBuffs : [],
+      notes: Array.isArray(raw.notes) ? raw.notes : [],
       log: Array.isArray(raw.log) ? raw.log : [],
     };
   }
@@ -133,7 +243,15 @@
     if (serialized.length <= 4000) return serialized;
     serialized = JSON.stringify({ ...state, log: state.log.slice(0, 8) });
     if (serialized.length <= 4000) return serialized;
-    return JSON.stringify({ ...state, log: [] });
+    serialized = JSON.stringify({ ...state, log: [] });
+    if (serialized.length <= 4000) return serialized;
+    const trimmedNotes = (state.notes || []).map((n) => ({
+      ...n,
+      body: String(n.body || '').slice(0, 140),
+    }));
+    serialized = JSON.stringify({ ...state, log: [], notes: trimmedNotes });
+    if (serialized.length <= 4000) return serialized;
+    return JSON.stringify({ ...state, log: [], notes: [] });
   }
 
   function persistState() {
@@ -355,57 +473,151 @@
     commit(`«Шансы» → ${face}. ${card.name}`);
   }
 
-  function drawWonderCard() {
-    if (state.wonderDrawnCount >= state.wonderDeclared) {
-      showRollToast(
-        'Лимит объявленных карт',
-        `Уже вытянуто ${state.wonderDrawnCount} из ${state.wonderDeclared}. Увеличьте число или сбросьте счётчик.`,
-        'СТОП',
-        'fumble'
-      );
+  async function refreshFilesCache() {
+    const all = await NotesFileDB.getAllFiles();
+    cachedFilesMap = new Map();
+    for (const f of all) {
+      cachedFilesMap.set(f.id, f);
+    }
+    renderNotes();
+  }
+
+  function renderPendingFiles() {
+    const container = $('notePendingFiles');
+    if (!container) return;
+    container.innerHTML = '';
+    pendingFiles.forEach((file, idx) => {
+      const chip = document.createElement('span');
+      chip.className = 'pending-file-chip';
+      chip.innerHTML = `<span class="pending-file-name">📎 ${escapeHtml(file.name)} (${formatBytes(file.size)})</span><button type="button" class="buff-remove" aria-label="Убрать файл">×</button>`;
+      chip.querySelector('button').addEventListener('click', () => {
+        pendingFiles.splice(idx, 1);
+        renderPendingFiles();
+      });
+      container.appendChild(chip);
+    });
+  }
+
+  function resetNoteForm() {
+    editingNoteId = null;
+    pendingFiles = [];
+    $('noteTitleInput').value = '';
+    $('noteBodyInput').value = '';
+    $('noteTagSelect').value = 'Общее';
+    $('noteFormTitle').textContent = '📝 Новая заметка';
+    $('btnSaveNote').textContent = 'Сохранить заметку';
+    $('btnCancelNoteEdit').classList.add('hidden');
+    renderPendingFiles();
+  }
+
+  async function saveCurrentNote() {
+    const rawTitle = ($('noteTitleInput').value || '').trim();
+    const rawBody = ($('noteBodyInput').value || '').trim();
+    const tag = $('noteTagSelect').value || 'Общее';
+
+    if (!rawTitle && !rawBody && pendingFiles.length === 0) {
+      showRollToast('Пустая заметка', 'Введите текст или прикрепите файл', '—', 'fumble');
       haptic('notify', 'warning');
       return;
     }
 
-    const deck = DATA.deckOfWonder;
-    const card = deck[Math.floor(Math.random() * deck.length)];
-    state.wonderDrawnCount += 1;
-    state.lastWonderCardId = card.id;
+    const now = Date.now();
+    let note;
+    if (editingNoteId) {
+      note = state.notes.find((n) => n.id === editingNoteId);
+      if (!note) {
+        resetNoteForm();
+        return;
+      }
+      note.title = rawTitle || (pendingFiles[0] ? pendingFiles[0].name : note.title || 'Без названия');
+      note.body = rawBody;
+      note.tag = tag;
+      note.updatedAt = now;
+      if (!Array.isArray(note.fileIds)) note.fileIds = [];
+    } else {
+      const autoTitle = rawTitle || (pendingFiles[0] ? pendingFiles[0].name : 'Заметка');
+      note = {
+        id: `note_${now}_${Math.random().toString(36).slice(2, 7)}`,
+        title: autoTitle,
+        body: rawBody,
+        tag,
+        createdAt: now,
+        updatedAt: now,
+        fileIds: [],
+      };
+      state.notes.unshift(note);
+    }
 
+    for (const file of pendingFiles) {
+      const fileId = `file_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const record = {
+        id: fileId,
+        noteId: note.id,
+        name: file.name,
+        type: file.type || 'application/octet-stream',
+        size: file.size || 0,
+        createdAt: Date.now(),
+        blob: file,
+      };
+      try {
+        await NotesFileDB.putFile(record);
+        cachedFilesMap.set(fileId, record);
+        note.fileIds.push(fileId);
+      } catch {
+        showRollToast('Ошибка файла', `Не удалось сохранить ${file.name}`, 'ERR', 'fumble');
+      }
+    }
+
+    const actionWord = editingNoteId ? 'Обновлена' : 'Создана';
+    resetNoteForm();
     haptic('notify', 'success');
-    showRollToast(`Колода чудес: ${card.card} — ${card.name}`, card.effect, `${state.wonderDrawnCount}/${state.wonderDeclared}`);
-    commit(`Колода чудес (${state.wonderDrawnCount}/${state.wonderDeclared}): ${card.card} — ${card.name}`);
+    commit(`${actionWord} заметка: ${note.title}`);
   }
 
-  function applyWonderCardEffect(cardId) {
-    const card = DATA.deckOfWonder.find((c) => c.id === cardId);
-    if (!card) return;
+  function downloadStoredFile(fileRecord) {
+    if (!fileRecord || !fileRecord.blob) return;
+    const url = URL.createObjectURL(fileRecord.blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileRecord.name || 'attachment';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
 
-    if (card.hpBuff === '2d10') {
-      const r = rollDice(2, 10);
-      state.maxHpMod += r.sum;
-      state.hp += r.sum;
-      showRollToast('Валет♣ Начало', `+${r.sum} (${r.rolls.join('+')}) к макс. и текущим хитам на 8 ч.`, `+${r.sum}`, 'crit');
-      state.customBuffs.push({ id: `${card.id}_${Date.now()}`, label: `${card.card} ${card.name} (+${r.sum} макс. ХП, 8ч)` });
-      commit(`Эффект Валет♣ Начало: +${r.sum} ХП и макс. ХП`);
+  async function openStoredFilePreview(fileRecord) {
+    if (!fileRecord || !fileRecord.blob) return;
+    const mime = (fileRecord.type || '').toLowerCase();
+    const name = fileRecord.name || 'Файл';
+
+    if (mime.startsWith('image/')) {
+      const url = URL.createObjectURL(fileRecord.blob);
+      openDialog(
+        escapeHtml(name),
+        `<img src="${url}" alt="${escapeHtml(name)}" class="preview-img-full" />
+         <button type="button" class="btn-action gold wide" id="btnModalDownloadFile">Скачать (${formatBytes(fileRecord.size)})</button>`
+      );
+      $('btnModalDownloadFile').addEventListener('click', () => downloadStoredFile(fileRecord));
       return;
     }
 
-    if (card.hpDrain === '2d10') {
-      const r = rollDice(2, 10);
-      const prevMax = effectiveMaxHp();
-      const targetMax = Math.max(10, prevMax - r.sum);
-      state.maxHpMod = targetMax - DATA.basics.baseMaxHp;
-      state.hp = Math.max(0, Math.min(targetMax, state.hp - r.sum));
-      showRollToast('Король♠ Конец', `−${r.sum} (${r.rolls.join('+')}) некротики и макс. ХП до долгого отдыха`, `−${r.sum}`, 'fumble');
-      state.customBuffs.push({ id: `${card.id}_${Date.now()}`, label: `${card.card} ${card.name} (−${r.sum} макс. ХП)` });
-      commit(`Эффект Король♠ Конец: −${r.sum} некротики, макс. ХП = ${targetMax}`);
+    const isTextLike = mime.startsWith('text/') || /\.(txt|md|json|csv|log)$/i.test(name);
+    if (isTextLike && fileRecord.size <= 512 * 1024) {
+      const text = await fileRecord.blob.text();
+      openDialog(
+        escapeHtml(name),
+        `<pre class="preview-text-pre">${escapeHtml(text)}</pre>
+         <button type="button" class="btn-action gold wide" id="btnModalDownloadFile">Скачать (${formatBytes(fileRecord.size)})</button>`
+      );
+      $('btnModalDownloadFile').addEventListener('click', () => downloadStoredFile(fileRecord));
       return;
     }
 
-    state.customBuffs.push({ id: `${card.id}_${Date.now()}`, label: `${card.card} ${card.name}` });
-    haptic('impact', 'light');
-    commit(`Добавлен эффект: ${card.card} ${card.name}`);
+    const url = URL.createObjectURL(fileRecord.blob);
+    const opened = window.open(url, '_blank', 'noopener');
+    if (!opened) downloadStoredFile(fileRecord);
+    setTimeout(() => URL.revokeObjectURL(url), 15000);
   }
 
   // -------------------------------------------------------------------------
@@ -504,25 +716,35 @@
     // Conditions & Buffs
     const buffsList = $('activeBuffsList');
     buffsList.innerHTML = '';
-    for (const cond of state.conditions) {
-      const span = document.createElement('span');
-      span.className = 'buff-tag cond';
-      span.innerHTML = `${cond} <button type="button" class="buff-remove" aria-label="Снять">×</button>`;
-      span.querySelector('button').addEventListener('click', () => {
-        state.conditions = state.conditions.filter((c) => c !== cond);
-        commit(`Снято состояние: ${cond}`);
-      });
-      buffsList.appendChild(span);
-    }
     for (const buff of state.customBuffs) {
       const span = document.createElement('span');
       span.className = 'buff-tag';
-      span.innerHTML = `${buff.label} <button type="button" class="buff-remove" aria-label="Удалить">×</button>`;
+      span.innerHTML = `${escapeHtml(buff.label)} <button type="button" class="buff-remove" aria-label="Удалить">×</button>`;
       span.querySelector('button').addEventListener('click', () => {
         state.customBuffs = state.customBuffs.filter((b) => b.id !== buff.id);
         commit(`Убран эффект: ${buff.label}`);
       });
       buffsList.appendChild(span);
+    }
+
+    const activeCondContainer = $('activeConditionsDetails');
+    activeCondContainer.innerHTML = '';
+    for (const condName of state.conditions) {
+      const condObj = DATA.conditions.find((c) => c.name === condName);
+      const card = document.createElement('div');
+      card.className = 'active-cond-card';
+      card.innerHTML = `
+        <div class="active-cond-head">
+          <span>⚠️ ${escapeHtml(condName)}</span>
+          <button type="button" class="buff-remove" aria-label="Снять состояние">×</button>
+        </div>
+        <div class="active-cond-desc">${escapeHtml(condObj ? condObj.desc : '')}</div>
+      `;
+      card.querySelector('button').addEventListener('click', () => {
+        state.conditions = state.conditions.filter((c) => c !== condName);
+        commit(`Снято состояние: ${condName}`);
+      });
+      activeCondContainer.appendChild(card);
     }
 
     $('activeCondCount').textContent = String(state.conditions.length);
@@ -531,14 +753,20 @@
     for (const cond of DATA.conditions) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      const active = state.conditions.includes(cond);
-      btn.className = 'cond-chip' + (active ? ' active' : '');
-      btn.textContent = cond;
+      const active = state.conditions.includes(cond.name);
+      btn.className = 'cond-row' + (active ? ' active' : '');
+      btn.innerHTML = `
+        <div class="cond-row-top">
+          <span>${escapeHtml(cond.name)}</span>
+          <span class="cond-row-state">${active ? 'Активно ✕' : 'Выкл.'}</span>
+        </div>
+        <div class="cond-row-desc">${escapeHtml(cond.desc)}</div>
+      `;
       btn.addEventListener('click', () => {
-        if (active) state.conditions = state.conditions.filter((c) => c !== cond);
-        else state.conditions.push(cond);
+        if (active) state.conditions = state.conditions.filter((c) => c !== cond.name);
+        else state.conditions.push(cond.name);
         haptic('selection');
-        commit(`${active ? 'Снято' : 'Наложено'} состояние: ${cond}`);
+        commit(`${active ? 'Снято' : 'Наложено'} состояние: ${cond.name}`);
       });
       condGrid.appendChild(btn);
     }
@@ -671,50 +899,153 @@
     }
   }
 
-  function suitClass(suit) {
-    if (suit === 'hearts' || suit === 'diamonds') return 'suit-red';
-    if (suit === 'joker') return 'suit-joker';
-    return 'suit-black';
-  }
+  function renderNotes() {
+    for (const u of activeObjectUrls) {
+      try { URL.revokeObjectURL(u); } catch {}
+    }
+    activeObjectUrls = [];
 
-  function renderDecks() {
-    $('declareCountVal').textContent = String(state.wonderDeclared);
-    $('drawnCounterText').textContent = `Вытянуто: ${state.wonderDrawnCount} / ${state.wonderDeclared}`;
+    let totalFiles = 0;
+    let totalBytes = 0;
+    for (const f of cachedFilesMap.values()) {
+      totalFiles += 1;
+      totalBytes += Number(f.size) || 0;
+    }
+    $('notesStorageInfo').textContent = totalFiles
+      ? `${totalFiles} файл. (${formatBytes(totalBytes)}) · локально`
+      : 'Файлы хранятся локально';
 
-    const stage = $('drawnCardStage');
-    const lastCard = DATA.deckOfWonder.find((c) => c.id === state.lastWonderCardId);
-    if (lastCard) {
-      stage.classList.remove('hidden');
-      stage.innerHTML = `
-        <div class="wonder-card-title ${suitClass(lastCard.suit)}">${lastCard.card} — ${lastCard.name}</div>
-        <p class="ability-desc" style="color: var(--text);">${lastCard.effect}</p>
-        <button type="button" class="btn-chip gold" id="btnApplyLastWonder">Применить / В активные эффекты</button>
-      `;
-      $('btnApplyLastWonder').addEventListener('click', () => applyWonderCardEffect(lastCard.id));
-    } else {
-      stage.classList.add('hidden');
+    const q = ($('notesSearchInput').value || '').trim().toLowerCase();
+    const listEl = $('notesList');
+    listEl.innerHTML = '';
+
+    const notes = (state.notes || []).filter((note) => {
+      if (noteFilterTag === '__files') {
+        if (!note.fileIds || note.fileIds.length === 0) return false;
+      } else if (noteFilterTag !== 'Все' && note.tag !== noteFilterTag) {
+        return false;
+      }
+
+      if (!q) return true;
+      const fileNames = (note.fileIds || [])
+        .map((fid) => (cachedFilesMap.get(fid)?.name || ''))
+        .join(' ');
+      const haystack = `${note.title} ${note.body} ${note.tag} ${fileNames}`.toLowerCase();
+      return haystack.includes(q);
+    });
+
+    if (!notes.length) {
+      listEl.innerHTML = '<div class="card"><div class="card-sub">Заметок пока нет. Добавьте текст или прикрепите картинку, PDF или любой документ выше.</div></div>';
+      return;
     }
 
-    const q = ($('deckSearchInput').value || '').trim().toLowerCase();
-    const refList = $('wonderReferenceList');
-    refList.innerHTML = '';
-    for (const c of DATA.deckOfWonder) {
-      const haystack = `${c.card} ${c.name} ${c.effect}`.toLowerCase();
-      if (q && !haystack.includes(q)) continue;
-      const item = document.createElement('div');
-      item.className = 'wonder-ref-item';
-      item.innerHTML = `
-        <div class="wonder-ref-head">
-          <strong class="${suitClass(c.suit)}">${c.card} — ${c.name}</strong>
-          <button type="button" class="btn-ghost-sm">В эффекты</button>
+    for (const note of notes) {
+      const card = document.createElement('article');
+      card.className = 'note-card';
+      card.innerHTML = `
+        <div class="note-card-head">
+          <div>
+            <div class="note-card-title">${escapeHtml(note.title || 'Заметка')}</div>
+            <div class="note-card-meta">
+              <span class="tag">${escapeHtml(note.tag || 'Общее')}</span>
+              <span>${formatDateTime(note.updatedAt || note.createdAt)}</span>
+            </div>
+          </div>
+          <div class="note-card-actions">
+            <button type="button" class="btn-ghost-sm" data-edit-note>Изм.</button>
+            <button type="button" class="btn-ghost-sm" data-del-note>Удалить</button>
+          </div>
         </div>
-        <div class="card-sub">${c.effect}</div>
+        ${note.body ? `<div class="note-body-text">${escapeHtml(note.body)}</div>` : ''}
+        <div class="note-files-grid"></div>
       `;
-      item.querySelector('button').addEventListener('click', () => applyWonderCardEffect(c.id));
-      refList.appendChild(item);
-    }
 
-    renderLog();
+      card.querySelector('[data-edit-note]').addEventListener('click', () => {
+        editingNoteId = note.id;
+        pendingFiles = [];
+        $('noteTitleInput').value = note.title || '';
+        $('noteBodyInput').value = note.body || '';
+        $('noteTagSelect').value = note.tag || 'Общее';
+        $('noteFormTitle').textContent = '✏️ Редактирование заметки';
+        $('btnSaveNote').textContent = 'Обновить заметку';
+        $('btnCancelNoteEdit').classList.remove('hidden');
+        renderPendingFiles();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+
+      card.querySelector('[data-del-note]').addEventListener('click', async () => {
+        state.notes = state.notes.filter((n) => n.id !== note.id);
+        for (const fid of note.fileIds || []) cachedFilesMap.delete(fid);
+        await NotesFileDB.deleteFilesByNote(note.id);
+        if (editingNoteId === note.id) resetNoteForm();
+        haptic('impact', 'light');
+        commit(`Удалена заметка: ${note.title}`);
+      });
+
+      const filesGrid = card.querySelector('.note-files-grid');
+      for (const fid of note.fileIds || []) {
+        const rec = cachedFilesMap.get(fid);
+        if (!rec) {
+          const missing = document.createElement('div');
+          missing.className = 'note-file-row';
+          missing.innerHTML = `<div class="note-file-info"><div class="note-file-name">Файл недоступен на этом устройстве</div></div>`;
+          filesGrid.appendChild(missing);
+          continue;
+        }
+
+        const isImage = (rec.type || '').toLowerCase().startsWith('image/');
+        if (isImage && rec.blob) {
+          const objUrl = URL.createObjectURL(rec.blob);
+          activeObjectUrls.push(objUrl);
+          const wrap = document.createElement('div');
+          wrap.className = 'note-img-wrap';
+          wrap.innerHTML = `
+            <img src="${objUrl}" alt="${escapeHtml(rec.name)}" class="note-file-thumb" />
+            <div class="note-img-bar">
+              <span class="note-file-name">${escapeHtml(rec.name)} (${formatBytes(rec.size)})</span>
+              <div class="note-file-btns">
+                <button type="button" class="btn-ghost-sm" data-dl>⬇️</button>
+                <button type="button" class="btn-ghost-sm" data-rm>✕</button>
+              </div>
+            </div>
+          `;
+          wrap.querySelector('img').addEventListener('click', () => openStoredFilePreview(rec));
+          wrap.querySelector('[data-dl]').addEventListener('click', () => downloadStoredFile(rec));
+          wrap.querySelector('[data-rm]').addEventListener('click', async () => {
+            note.fileIds = (note.fileIds || []).filter((id) => id !== fid);
+            cachedFilesMap.delete(fid);
+            await NotesFileDB.deleteFile(fid);
+            commit(`Удалён файл: ${rec.name}`);
+          });
+          filesGrid.appendChild(wrap);
+        } else {
+          const row = document.createElement('div');
+          row.className = 'note-file-row';
+          row.innerHTML = `
+            <div class="note-file-info">
+              <div class="note-file-name">📄 ${escapeHtml(rec.name)}</div>
+              <div class="note-file-size">${formatBytes(rec.size)}</div>
+            </div>
+            <div class="note-file-btns">
+              <button type="button" class="btn-ghost-sm" data-open>Открыть</button>
+              <button type="button" class="btn-ghost-sm" data-dl>⬇️</button>
+              <button type="button" class="btn-ghost-sm" data-rm>✕</button>
+            </div>
+          `;
+          row.querySelector('[data-open]').addEventListener('click', () => openStoredFilePreview(rec));
+          row.querySelector('[data-dl]').addEventListener('click', () => downloadStoredFile(rec));
+          row.querySelector('[data-rm]').addEventListener('click', async () => {
+            note.fileIds = (note.fileIds || []).filter((id) => id !== fid);
+            cachedFilesMap.delete(fid);
+            await NotesFileDB.deleteFile(fid);
+            commit(`Удалён файл: ${rec.name}`);
+          });
+          filesGrid.appendChild(row);
+        }
+      }
+
+      listEl.appendChild(card);
+    }
   }
 
   function renderLog() {
@@ -811,8 +1142,9 @@
     renderHeader();
     renderCombat();
     renderAbilities();
-    renderDecks();
+    renderNotes();
     renderSheet();
+    renderLog();
   }
 
   // -------------------------------------------------------------------------
@@ -1112,22 +1444,24 @@
       commit(`Счётчик повторов Предсказания: ${state.oracleRepeatCount * 25}%`);
     });
 
-    // Deck of Wonder
-    $('btnDeclareMinus').addEventListener('click', () => {
-      state.wonderDeclared = Math.max(1, state.wonderDeclared - 1);
-      commit();
+    // Notes & File Attachments
+    $('btnAttachFiles').addEventListener('click', () => $('noteFilesInput').click());
+    $('noteFilesInput').addEventListener('change', (e) => {
+      const chosen = Array.from(e.target.files || []);
+      for (const f of chosen) pendingFiles.push(f);
+      e.target.value = '';
+      renderPendingFiles();
     });
-    $('btnDeclarePlus').addEventListener('click', () => {
-      state.wonderDeclared = Math.min(22, state.wonderDeclared + 1);
-      commit();
+    $('btnSaveNote').addEventListener('click', saveCurrentNote);
+    $('btnCancelNoteEdit').addEventListener('click', resetNoteForm);
+    $('notesSearchInput').addEventListener('input', renderNotes);
+    document.querySelectorAll('[data-note-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        noteFilterTag = btn.dataset.noteFilter;
+        document.querySelectorAll('[data-note-filter]').forEach((b) => b.classList.toggle('active', b === btn));
+        renderNotes();
+      });
     });
-    $('btnDrawWonder').addEventListener('click', drawWonderCard);
-    $('btnResetWonderSession').addEventListener('click', () => {
-      state.wonderDrawnCount = 0;
-      state.lastWonderCardId = null;
-      commit('Счётчик вытягивания Колоды чудес сброшен');
-    });
-    $('deckSearchInput').addEventListener('input', renderDecks);
     $('btnClearLog').addEventListener('click', () => {
       state.log = [];
       persistState();
@@ -1264,4 +1598,5 @@
   bindEvents();
   loadInitialState();
   render();
+  refreshFilesCache();
 })();

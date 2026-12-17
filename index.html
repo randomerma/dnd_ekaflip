@@ -190,9 +190,10 @@
             <button type="button" class="btn-ghost-sm" id="btnAddCustomBuff">+ Эффект</button>
           </div>
           <div class="active-buffs-list" id="activeBuffsList"></div>
+          <div class="active-cond-details" id="activeConditionsDetails"></div>
           <details class="accordion">
             <summary>Состояния D&amp;D 5e (<span id="activeCondCount">0</span>)</summary>
-            <div class="chip-grid" id="conditionsGrid"></div>
+            <div class="cond-list" id="conditionsGrid"></div>
           </details>
         </article>
 
@@ -391,49 +392,51 @@
         </article>
       </section>
 
-      <!-- TAB 3: КОЛОДЫ -->
-      <section class="tab-panel" id="tab-decks" data-tab="decks">
-        <article class="card wonder-drawer-card">
+      <!-- TAB 3: ЗАМЕТКИ -->
+      <section class="tab-panel" id="tab-notes" data-tab="notes">
+        <article class="card note-editor-card">
           <div class="card-header-compact">
-            <div>
-              <span class="card-title">🃏 Колода чудес (22 карты)</span>
-              <div class="card-sub">Объявите число карт и тяните по одной (не позже часа после предыдущей)</div>
+            <span class="card-title" id="noteFormTitle">📝 Новая заметка</span>
+            <button type="button" class="btn-ghost-sm hidden" id="btnCancelNoteEdit">Отмена</button>
+          </div>
+          <div class="note-form">
+            <div class="note-form-row">
+              <input type="text" id="noteTitleInput" class="num-input" placeholder="Заголовок (необязательно)" />
+              <select id="noteTagSelect" class="note-tag-select" aria-label="Категория заметки">
+                <option value="Общее">Общее</option>
+                <option value="Сюжет">Сюжет</option>
+                <option value="НПС">НПС</option>
+                <option value="Лут">Лут</option>
+                <option value="Правила">Правила</option>
+              </select>
             </div>
-          </div>
-
-          <div class="declare-row">
-            <label for="declareCountInput">Объявлено карт:</label>
-            <div class="declare-controls">
-              <button type="button" class="btn-tiny" id="btnDeclareMinus">−</button>
-              <strong id="declareCountVal">1</strong>
-              <button type="button" class="btn-tiny" id="btnDeclarePlus">+</button>
-              <span class="drawn-counter" id="drawnCounterText">Вытянуто: 0 / 1</span>
+            <textarea id="noteBodyInput" class="note-textarea" rows="4" placeholder="Текст заметки, квесты, имена НПС, подсказки..."></textarea>
+            <div class="pending-files-list" id="notePendingFiles"></div>
+            <div class="note-form-actions">
+              <button type="button" class="btn-chip" id="btnAttachFiles">📎 Прикрепить файлы</button>
+              <button type="button" class="btn-action gold" id="btnSaveNote">Сохранить заметку</button>
             </div>
+            <input type="file" id="noteFilesInput" multiple class="hidden" />
           </div>
-
-          <div class="wonder-actions">
-            <button type="button" class="btn-action gold wide" id="btnDrawWonder">Вытянуть случайную карту</button>
-            <button type="button" class="btn-ghost-sm" id="btnResetWonderSession">Сбросить счётчик</button>
-          </div>
-
-          <div class="drawn-card-stage hidden" id="drawnCardStage"></div>
         </article>
 
         <article class="card">
           <div class="card-header-compact">
-            <span class="card-title">📖 Справочник 22 карт</span>
-            <input type="search" id="deckSearchInput" class="search-input" placeholder="Поиск карты или эффекта..." />
+            <span class="card-title">🗂 Заметки и вложения</span>
+            <span class="card-hint" id="notesStorageInfo">0 файлов</span>
           </div>
-          <div class="wonder-list" id="wonderReferenceList"></div>
+          <input type="search" id="notesSearchInput" class="search-input note-search-full" placeholder="Поиск по заголовку, тексту или имени файла..." />
+          <div class="note-filter-row" id="noteFilterChips">
+            <button type="button" class="cond-chip active" data-note-filter="Все">Все</button>
+            <button type="button" class="cond-chip" data-note-filter="Сюжет">Сюжет</button>
+            <button type="button" class="cond-chip" data-note-filter="НПС">НПС</button>
+            <button type="button" class="cond-chip" data-note-filter="Лут">Лут</button>
+            <button type="button" class="cond-chip" data-note-filter="Правила">Правила</button>
+            <button type="button" class="cond-chip" data-note-filter="__files">С файлами</button>
+          </div>
         </article>
 
-        <article class="card">
-          <div class="card-header-compact">
-            <span class="card-title">📜 Журнал сессии</span>
-            <button type="button" class="btn-ghost-sm" id="btnClearLog">Очистить</button>
-          </div>
-          <div class="session-log" id="sessionLogList"></div>
-        </article>
+        <div class="notes-list" id="notesList"></div>
       </section>
 
       <!-- TAB 4: ЛИСТ -->
@@ -476,6 +479,17 @@
         </article>
 
         <article class="card">
+          <details class="accordion">
+            <summary>📜 Журнал сессии</summary>
+            <div class="log-panel-head">
+              <span class="card-hint">Последние 30 бросков и событий</span>
+              <button type="button" class="btn-ghost-sm" id="btnClearLog">Очистить</button>
+            </div>
+            <div class="session-log" id="sessionLogList"></div>
+          </details>
+        </article>
+
+        <article class="card">
           <div class="card-header-compact">
             <span class="card-title">💾 Сохранение и перенос</span>
           </div>
@@ -499,9 +513,9 @@
         <span class="nav-icon">⚡</span>
         <span class="nav-label">Умения</span>
       </button>
-      <button type="button" class="nav-btn" data-target="decks">
-        <span class="nav-icon">🃏</span>
-        <span class="nav-label">Колоды</span>
+      <button type="button" class="nav-btn" data-target="notes">
+        <span class="nav-icon">📝</span>
+        <span class="nav-label">Заметки</span>
       </button>
       <button type="button" class="nav-btn" data-target="sheet">
         <span class="nav-icon">📜</span>
