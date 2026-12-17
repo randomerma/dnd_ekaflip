@@ -3,6 +3,9 @@
 
   const DATA = window.CHARACTER_DATA;
   const STORAGE_KEY = 'ecaflip_echo_knight_state_v1';
+  const COUNTERS_CLOUD_KEY = 'ecaflip_counters_v2';
+  const INVENTORY_CLOUD_KEY = 'ecaflip_inventory_v2';
+  const NOTES_CLOUD_KEY = 'ecaflip_notes_v2';
   const GH_TOKEN_KEY = 'ecaflip_gh_token_v1';
   const GH_OWNER = 'randomerma';
   const GH_REPO = 'dnd_ekaflip';
@@ -10,9 +13,20 @@
   const MAX_GH_FILE_BYTES = 20 * 1024 * 1024;
   const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
 
+  function cloneDefaultInventory() {
+    return (DATA.equipment || []).map((item) => (
+      typeof item === 'string'
+        ? { id: `eq_${Math.random().toString(36).slice(2, 7)}`, name: item, qty: 1, cat: 'Снаряжение' }
+        : { ...item }
+    ));
+  }
+
   function createDefaultState() {
     return {
       updatedAt: 0,
+      countersUpdatedAt: 0,
+      inventoryUpdatedAt: 0,
+      notesUpdatedAt: 0,
       hp: DATA.basics.baseMaxHp,
       tempHp: 0,
       maxHpMod: 0,
@@ -36,14 +50,12 @@
       oracleRepeatCount: 0,
       lastOddsRoll: null,
       lastCoinFlip: null,
-      wonderDeclared: 1,
-      wonderDrawnCount: 0,
-      lastWonderCardId: null,
       conditions: [],
       customBuffs: [],
+      inventory: cloneDefaultInventory(),
       notes: [],
+      deletedNoteIds: [],
       coins: { ...DATA.basics.startingCoins },
-      turnFlags: { actionSurgeUsed: false, overloadUsed: false },
       log: [],
     };
   }
@@ -52,6 +64,8 @@
   let toastTimer = null;
   let cloudSaveTimer = null;
   let serverSaveTimer = null;
+  let ghStateSaveTimer = null;
+  let pendingCloudSave = false;
   let editingNoteId = null;
   let pendingFiles = [];
   let noteFilterTag = 'Все';
@@ -61,8 +75,15 @@
   let ghStatusState = 'readonly'; // 'readonly' | 'ok' | 'busy' | 'err'
   let ghStatusLabel = 'Только чтение';
   let isSavingNote = false;
+  let dndCatalog = null;
+  let dndCatalogLoading = false;
+  let catalogCatFilter = 'Все';
 
   const $ = (id) => document.getElementById(id);
+
+  function svgIcon(name, extraClass) {
+    return `<svg class="ic ${extraClass || 'ic-sm'}" aria-hidden="true"><use href="#ic-${name}"></use></svg>`;
+  }
 
   function escapeHtml(str) {
     return String(str || '')
@@ -124,10 +145,11 @@
   function setGhStatus(statusKind, text) {
     ghStatusState = statusKind;
     ghStatusLabel = text;
-    const badge = $('ghSyncStatus');
-    if (!badge) return;
-    badge.textContent = text;
-    badge.className = 'gh-sync-status' + (statusKind !== 'readonly' ? ` ${statusKind}` : '');
+    for (const el of [$('ghSyncStatus'), $('ghSyncStatusSheet')]) {
+      if (!el) continue;
+      el.textContent = text;
+      el.className = 'gh-sync-status' + (statusKind !== 'readonly' ? ` ${statusKind}` : '');
+    }
   }
 
   function loadGhToken() {
@@ -271,7 +293,7 @@
       return { sha: data.sha, payload: JSON.parse(jsonStr) };
     }
 
-    async function pushNotesIndex(notesList) {
+    async function pushNotesIndex(notesList, deletedIds) {
       if (!ghToken) return null;
       const cleanNotes = (notesList || []).map((n) => ({
         id: n.id,
@@ -290,8 +312,28 @@
           remoteUrl: f.remoteUrl || null,
         })),
       }));
-      const payload = JSON.stringify({ updatedAt: Date.now(), notes: cleanNotes }, null, 2);
+      const payload = JSON.stringify({
+        updatedAt: Date.now(),
+        deletedIds: Array.isArray(deletedIds) ? deletedIds.slice(-100) : [],
+        notes: cleanNotes,
+      }, null, 2);
       return putContent('notes.json', utf8ToBase64(payload), 'Sync notes index');
+    }
+
+    async function pullStateBackup() {
+      const data = await getContent('state.json');
+      if (!data || !data.content) return null;
+      const jsonStr = base64ToUtf8(data.content);
+      return { sha: data.sha, payload: JSON.parse(jsonStr) };
+    }
+
+    async function pushStateBackup(curState) {
+      if (!ghToken) return null;
+      const backup = {
+        counters: buildCountersPayload(curState),
+        inventory: buildInventoryPayload(curState),
+      };
+      return putContent('state.json', utf8ToBase64(JSON.stringify(backup, null, 2)), 'Sync character counters and inventory');
     }
 
     return {
@@ -303,6 +345,8 @@
       uploadFile,
       pullNotesIndex,
       pushNotesIndex,
+      pullStateBackup,
+      pushStateBackup,
     };
   })();
 
@@ -439,6 +483,18 @@
   function mergeLoadedState(raw) {
     if (!raw || typeof raw !== 'object') return createDefaultState();
     const def = createDefaultState();
+    const inv = Array.isArray(raw.inventory)
+      ? raw.inventory.map((it) => ({
+          id: it.id || `eq_${Math.random().toString(36).slice(2, 7)}`,
+          name: String(it.name || 'Предмет'),
+          qty: Math.max(1, Number(it.qty) || 1),
+          cat: it.cat || 'Снаряжение',
+          sub: it.sub || '',
+          url: it.url || '',
+          attuned: Boolean(it.attuned),
+        }))
+      : def.inventory;
+
     return {
       ...def,
       ...raw,
@@ -446,10 +502,11 @@
       hitDice: { ...def.hitDice, ...(raw.hitDice || {}) },
       resources: { ...def.resources, ...(raw.resources || {}) },
       coins: { ...def.coins, ...(raw.coins || {}) },
-      turnFlags: { ...def.turnFlags, ...(raw.turnFlags || {}) },
       conditions: Array.isArray(raw.conditions) ? raw.conditions : [],
       customBuffs: Array.isArray(raw.customBuffs) ? raw.customBuffs : [],
+      inventory: inv,
       notes: Array.isArray(raw.notes) ? raw.notes : [],
+      deletedNoteIds: Array.isArray(raw.deletedNoteIds) ? raw.deletedNoteIds : [],
       log: Array.isArray(raw.log) ? raw.log : [],
     };
   }
@@ -463,39 +520,93 @@
     );
   }
 
-  function buildCloudPayload() {
-    let serialized = JSON.stringify(state);
-    if (serialized.length <= 4000) return serialized;
-    serialized = JSON.stringify({ ...state, log: state.log.slice(0, 8) });
-    if (serialized.length <= 4000) return serialized;
-    serialized = JSON.stringify({ ...state, log: [] });
-    if (serialized.length <= 4000) return serialized;
-    const trimmedNotes = (state.notes || []).map((n) => ({
-      ...n,
-      body: String(n.body || '').slice(0, 140),
-    }));
-    serialized = JSON.stringify({ ...state, log: [], notes: trimmedNotes });
-    if (serialized.length <= 4000) return serialized;
-    return JSON.stringify({ ...state, log: [], notes: [] });
+  function buildCountersPayload(src) {
+    return {
+      countersUpdatedAt: src.countersUpdatedAt || src.updatedAt || Date.now(),
+      hp: src.hp,
+      tempHp: src.tempHp,
+      maxHpMod: src.maxHpMod,
+      shieldEquipped: src.shieldEquipped,
+      echoActive: src.echoActive,
+      inspiration: src.inspiration,
+      exhaustion: src.exhaustion,
+      deathSaves: src.deathSaves,
+      hitDice: src.hitDice,
+      resources: src.resources,
+      oraclePortent: src.oraclePortent,
+      oraclePortentUsed: src.oraclePortentUsed,
+      oracleRepeatCount: src.oracleRepeatCount,
+      lastOddsRoll: src.lastOddsRoll,
+      lastCoinFlip: src.lastCoinFlip,
+      conditions: src.conditions,
+      customBuffs: src.customBuffs,
+      coins: src.coins,
+    };
   }
 
-  function persistState() {
-    state.updatedAt = Date.now();
+  function buildInventoryPayload(src) {
+    return {
+      inventoryUpdatedAt: src.inventoryUpdatedAt || src.updatedAt || Date.now(),
+      inventory: src.inventory || [],
+    };
+  }
+
+  function buildNotesCloudStr(src) {
+    const base = {
+      notesUpdatedAt: src.notesUpdatedAt || src.updatedAt || Date.now(),
+      deletedNoteIds: (src.deletedNoteIds || []).slice(-60),
+      notes: src.notes || [],
+    };
+    let s = JSON.stringify(base);
+    if (s.length <= 4000) return s;
+    const trimmed = (src.notes || []).map((n) => ({ ...n, body: String(n.body || '').slice(0, 120) }));
+    s = JSON.stringify({ ...base, notes: trimmed });
+    if (s.length <= 4000) return s;
+    return JSON.stringify({ ...base, notes: (src.notes || []).slice(0, 10).map((n) => ({ ...n, body: '' })) });
+  }
+
+  function flushCloudSaves() {
+    if (!tg || !tg.CloudStorage) return;
+    pendingCloudSave = false;
+    try {
+      const countersStr = JSON.stringify(buildCountersPayload(state));
+      if (countersStr.length <= 4096) {
+        tg.CloudStorage.setItem(COUNTERS_CLOUD_KEY, countersStr, () => {});
+      }
+      const invStr = JSON.stringify(buildInventoryPayload(state));
+      if (invStr.length <= 4096) {
+        tg.CloudStorage.setItem(INVENTORY_CLOUD_KEY, invStr, () => {});
+      }
+      const notesStr = buildNotesCloudStr(state);
+      if (notesStr.length <= 4096) {
+        tg.CloudStorage.setItem(NOTES_CLOUD_KEY, notesStr, () => {});
+      }
+    } catch {}
+  }
+
+  function persistState(domain) {
+    const now = Date.now();
+    state.updatedAt = now;
+    if (!domain || domain === 'counters' || domain === 'all') state.countersUpdatedAt = now;
+    if (!domain || domain === 'inventory' || domain === 'all') state.inventoryUpdatedAt = now;
+    if (!domain || domain === 'notes' || domain === 'all') state.notesUpdatedAt = now;
+
     const serialized = JSON.stringify(state);
     try {
       localStorage.setItem(STORAGE_KEY, serialized);
     } catch {}
 
     if (tg && tg.CloudStorage) {
+      pendingCloudSave = true;
       clearTimeout(cloudSaveTimer);
-      cloudSaveTimer = setTimeout(() => {
-        try {
-          const cloudSerialized = buildCloudPayload();
-          if (cloudSerialized.length <= 4096) {
-            tg.CloudStorage.setItem(STORAGE_KEY, cloudSerialized, () => {});
-          }
-        } catch {}
-      }, 350);
+      cloudSaveTimer = setTimeout(flushCloudSaves, 250);
+    }
+
+    if (ghToken && (!domain || domain === 'counters' || domain === 'inventory' || domain === 'all')) {
+      clearTimeout(ghStateSaveTimer);
+      ghStateSaveTimer = setTimeout(() => {
+        GitHubStorage.pushStateBackup(state).catch(() => {});
+      }, 2500);
     }
 
     if (isLocalApiAvailable()) {
@@ -513,9 +624,9 @@
     }
   }
 
-  function commit(logMessage) {
+  function commit(logMessage, domain) {
     if (logMessage) addLog(logMessage);
-    persistState();
+    persistState(domain);
     render();
   }
 
@@ -527,18 +638,61 @@
 
     if (tg && tg.CloudStorage) {
       try {
-        tg.CloudStorage.getItem(STORAGE_KEY, (err, value) => {
-          if (!err && value) {
-            try {
-              const cloudParsed = JSON.parse(value);
-              if ((cloudParsed.updatedAt || 0) > (state.updatedAt || 0)) {
-                state = mergeLoadedState(cloudParsed);
-                localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-                render();
-              }
-            } catch {}
+        tg.CloudStorage.getItems(
+          [COUNTERS_CLOUD_KEY, INVENTORY_CLOUD_KEY, NOTES_CLOUD_KEY, STORAGE_KEY],
+          (err, values) => {
+            if (err || !values) return;
+            let changed = false;
+
+            if (values[STORAGE_KEY]) {
+              try {
+                const legacy = JSON.parse(values[STORAGE_KEY]);
+                if ((legacy.updatedAt || 0) > (state.updatedAt || 0)) {
+                  state = mergeLoadedState(legacy);
+                  changed = true;
+                }
+              } catch {}
+            }
+
+            if (values[COUNTERS_CLOUD_KEY]) {
+              try {
+                const c = JSON.parse(values[COUNTERS_CLOUD_KEY]);
+                if ((c.countersUpdatedAt || 0) > (state.countersUpdatedAt || state.updatedAt || 0)) {
+                  state = mergeLoadedState({ ...state, ...c });
+                  changed = true;
+                }
+              } catch {}
+            }
+
+            if (values[INVENTORY_CLOUD_KEY]) {
+              try {
+                const inv = JSON.parse(values[INVENTORY_CLOUD_KEY]);
+                if ((inv.inventoryUpdatedAt || 0) > (state.inventoryUpdatedAt || state.updatedAt || 0)) {
+                  state = mergeLoadedState({ ...state, inventory: inv.inventory, inventoryUpdatedAt: inv.inventoryUpdatedAt });
+                  changed = true;
+                }
+              } catch {}
+            }
+
+            if (values[NOTES_CLOUD_KEY]) {
+              try {
+                const nt = JSON.parse(values[NOTES_CLOUD_KEY]);
+                if ((nt.notesUpdatedAt || 0) > (state.notesUpdatedAt || state.updatedAt || 0)) {
+                  const delSet = new Set([...(state.deletedNoteIds || []), ...(nt.deletedNoteIds || [])]);
+                  state.notes = Array.isArray(nt.notes) ? nt.notes.filter((n) => !delSet.has(n.id)) : state.notes;
+                  state.deletedNoteIds = Array.from(delSet);
+                  state.notesUpdatedAt = nt.notesUpdatedAt;
+                  changed = true;
+                }
+              } catch {}
+            }
+
+            if (changed) {
+              try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
+              render();
+            }
           }
-        });
+        );
       } catch {}
     }
 
@@ -576,20 +730,11 @@
 
     state.hp = Math.max(0, state.hp - remaining);
 
-    if (state.hp === 0 && hasBuff('Судьба')) {
-      state.hp = 1;
-      state.customBuffs = state.customBuffs.filter((b) => !b.label.includes('Судьба'));
-      haptic('notify', 'warning');
-      showRollToast('Туз♥ Судьба сработал!', 'Вместо падения в 0 хитов остаётся 1 хит.', '1 ХП', 'crit');
-      commit(`Урон ${dmg} (погл. врем. ${absorbed}) → Туз♥ Судьба спас на 1 ХП`);
-      return;
-    }
-
     haptic('impact', remaining > 0 ? 'medium' : 'light');
     if (state.hp === 0) {
       haptic('notify', 'error');
     }
-    commit(`Получено урона: ${dmg}${absorbed ? ` (${absorbed} в врем.)` : ''} → ${state.hp}/${effectiveMaxHp()} ХП`);
+    commit(`Получено урона: ${dmg}${absorbed ? ` (${absorbed} в врем.)` : ''} → ${state.hp}/${effectiveMaxHp()} ХП`, 'counters');
   }
 
   function applyHeal(amount) {
@@ -714,7 +859,7 @@
     pendingFiles.forEach((file, idx) => {
       const chip = document.createElement('span');
       chip.className = 'pending-file-chip';
-      chip.innerHTML = `<span class="pending-file-name">📎 ${escapeHtml(file.name)} (${formatBytes(file.size)})</span><button type="button" class="buff-remove" aria-label="Убрать файл">×</button>`;
+      chip.innerHTML = `<span class="pending-file-name">${svgIcon('clip', 'ic-sm')} ${escapeHtml(file.name)} (${formatBytes(file.size)})</span><button type="button" class="buff-remove" aria-label="Убрать файл">×</button>`;
       chip.querySelector('button').addEventListener('click', () => {
         pendingFiles.splice(idx, 1);
         renderPendingFiles();
@@ -729,7 +874,7 @@
     $('noteTitleInput').value = '';
     $('noteBodyInput').value = '';
     $('noteTagSelect').value = 'Общее';
-    $('noteFormTitle').textContent = '📝 Новая заметка';
+    $('noteFormTitle').innerHTML = `${svgIcon('edit', 'ic-gold')}<span>Новая заметка</span>`;
     $('btnSaveNote').textContent = 'Сохранить заметку';
     $('btnCancelNoteEdit').classList.add('hidden');
     renderPendingFiles();
@@ -761,11 +906,16 @@
       const res = await GitHubStorage.pullNotesIndex();
       if (res && res.payload && Array.isArray(res.payload.notes)) {
         const remoteNotes = res.payload.notes;
+        const delSet = new Set([
+          ...(state.deletedNoteIds || []),
+          ...(Array.isArray(res.payload.deletedIds) ? res.payload.deletedIds : []),
+        ]);
         const localById = new Map((state.notes || []).map((n) => [n.id, n]));
         const merged = [];
         const seenIds = new Set();
 
         for (const rn of remoteNotes) {
+          if (delSet.has(rn.id)) continue;
           seenIds.add(rn.id);
           const ln = localById.get(rn.id);
           if (ln && (ln.updatedAt || 0) > (rn.updatedAt || 0)) {
@@ -778,12 +928,13 @@
           }
         }
         for (const ln of state.notes || []) {
-          if (!seenIds.has(ln.id)) merged.push(ln);
+          if (!seenIds.has(ln.id) && !delSet.has(ln.id)) merged.push(ln);
         }
 
         merged.sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
         state.notes = merged;
-        persistState();
+        state.deletedNoteIds = Array.from(delSet).slice(-100);
+        persistState('notes');
         renderNotes();
       }
       setGhStatus(ghToken ? 'ok' : 'readonly', ghToken ? 'Подключено' : 'Только чтение');
@@ -795,6 +946,39 @@
       if (isManual) {
         showRollToast('Ошибка GitHub', err.message || 'Не удалось загрузить заметки', 'ERR', 'fumble');
       }
+    }
+  }
+
+  async function syncStateFromGitHub(isManual) {
+    try {
+      const res = await GitHubStorage.pullStateBackup();
+      if (!res || !res.payload) {
+        if (isManual && ghToken) {
+          await GitHubStorage.pushStateBackup(state);
+          showRollToast('Резервная копия создана', 'Счётчики и инвентарь сохранены на GitHub', 'OK', 'crit');
+        }
+        return;
+      }
+      const { counters, inventory } = res.payload;
+      let changed = false;
+      if (counters && (counters.countersUpdatedAt || 0) > (state.countersUpdatedAt || 0)) {
+        state = mergeLoadedState({ ...state, ...counters });
+        changed = true;
+      }
+      if (inventory && (inventory.inventoryUpdatedAt || 0) > (state.inventoryUpdatedAt || 0)) {
+        state = mergeLoadedState({ ...state, inventory: inventory.inventory, inventoryUpdatedAt: inventory.inventoryUpdatedAt });
+        changed = true;
+      }
+      if (changed) {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
+        render();
+        if (isManual) showRollToast('Загружено с GitHub', 'Счётчики и инвентарь обновлены', 'OK', 'crit');
+      } else if (isManual && ghToken) {
+        await GitHubStorage.pushStateBackup(state);
+        showRollToast('Отправлено на GitHub', 'Локальные счётчики и инвентарь актуальны', 'OK', 'crit');
+      }
+    } catch (err) {
+      if (isManual) showRollToast('Ошибка синхронизации', err.message, 'ERR', 'fumble');
     }
   }
 
@@ -888,7 +1072,7 @@
       if (ghToken) {
         setGhStatus('busy', 'Синхронизация...');
         try {
-          await GitHubStorage.pushNotesIndex(state.notes);
+          await GitHubStorage.pushNotesIndex(state.notes, state.deletedNoteIds);
           setGhStatus('ok', 'Подключено');
         } catch (err) {
           setGhStatus('err', 'Ошибка sync');
@@ -899,7 +1083,7 @@
       const actionWord = editingNoteId ? 'Обновлена' : 'Создана';
       resetNoteForm();
       haptic('notify', 'success');
-      commit(`${actionWord} заметка: ${note.title}`);
+      commit(`${actionWord} заметка: ${note.title}`, 'notes');
     } finally {
       isSavingNote = false;
       saveBtn.disabled = false;
@@ -1017,6 +1201,7 @@
     const hasTemp = state.tempHp > 0;
     $('hpTempBadge').classList.toggle('hidden', !hasTemp);
     $('hpTempVal').textContent = String(state.tempHp);
+    $('btnClearTemp').classList.toggle('hidden', !hasTemp);
 
     const pct = Math.max(0, Math.min(100, Math.round((state.hp / maxHp) * 100)));
     const hpFill = $('hpBarFill');
@@ -1032,28 +1217,47 @@
       heroCard.classList.toggle('hp-zero', state.hp === 0);
       heroCard.classList.toggle('hp-low', state.hp > 0 && pct <= 25);
       heroCard.classList.toggle('has-temp', hasTemp);
-      $('heroEchoBadge').textContent = state.echoActive ? 'Эхо: активно' : 'Эхо: нет';
-      $('heroStatusBadge').textContent = state.hp === 0
-        ? '0 ХП (при смерти)'
-        : `${state.hp}/${maxHp} ХП${hasTemp ? ` (+${state.tempHp})` : ''}`;
     }
 
-    const initBonus = DATA.basics.initiative + (hasBuff('Рассвет') ? DATA.basics.proficiencyBonus : 0);
-    $('initDisplay').textContent = fmtSigned(initBonus);
+    $('initDisplay').textContent = fmtSigned(DATA.basics.initiative);
 
-    // Death Saves
-    $('deathSavesCard').classList.toggle('dying', state.hp === 0);
-    $('deathFateHint').textContent = hasBuff('Судьба')
-      ? 'Туз♥ Судьба активен (спасёт на 1 ХП)'
-      : state.hp === 0 ? 'В 0 хитах — кидайте спасброски!' : '';
+    // Quick Combat Charges Strip
+    $('qcTrickVal').textContent = `${state.resources.trickPoints}/${DATA.resources.trickPoints.max}`;
+    renderPips($('qcTrickPips'), DATA.resources.trickPoints.max, state.resources.trickPoints, '', (idx) => {
+      state.resources.trickPoints = state.resources.trickPoints === idx ? idx - 1 : idx;
+      commit(null, 'counters');
+    });
+    $('qcUnleashVal').textContent = `${state.resources.unleashIncarnation}/${DATA.resources.unleashIncarnation.max}`;
+    renderPips($('qcUnleashPips'), DATA.resources.unleashIncarnation.max, state.resources.unleashIncarnation, 'echo-pip', (idx) => {
+      state.resources.unleashIncarnation = state.resources.unleashIncarnation === idx ? idx - 1 : idx;
+      commit(null, 'counters');
+    });
+    $('qcSurgeVal').textContent = `${state.resources.actionSurge}/${DATA.resources.actionSurge.max}`;
+    renderPips($('qcSurgePips'), 1, state.resources.actionSurge, '', (idx) => {
+      state.resources.actionSurge = state.resources.actionSurge === idx ? 0 : 1;
+      commit(null, 'counters');
+    });
+    $('btnQcSurge').disabled = state.resources.actionSurge <= 0;
+    $('qcWindVal').textContent = `${state.resources.secondWind}/${DATA.resources.secondWind.max}`;
+    renderPips($('qcWindPips'), 1, state.resources.secondWind, 'heal-pip', (idx) => {
+      state.resources.secondWind = state.resources.secondWind === idx ? 0 : 1;
+      commit(null, 'counters');
+    });
+    $('btnQcWind').disabled = state.resources.secondWind <= 0;
+
+    // Death Saves (auto-hide when HP > 0)
+    const isDying = state.hp === 0;
+    $('deathSavesCard').classList.toggle('hidden', !isDying);
+    $('deathSavesCard').classList.toggle('dying', isDying);
+    $('deathFateHint').textContent = isDying ? 'В 0 хитах — кидайте спасброски!' : '';
 
     renderPips($('deathSuccessPips'), 3, state.deathSaves.successes, 'circle heal-pip', (idx) => {
       state.deathSaves.successes = state.deathSaves.successes === idx ? idx - 1 : idx;
-      commit();
+      commit(null, 'counters');
     });
     renderPips($('deathFailPips'), 3, state.deathSaves.failures, 'circle danger-pip', (idx) => {
       state.deathSaves.failures = state.deathSaves.failures === idx ? idx - 1 : idx;
-      commit();
+      commit(null, 'counters');
     });
 
     // Echo
@@ -1101,14 +1305,14 @@
       card.className = 'active-cond-card';
       card.innerHTML = `
         <div class="active-cond-head">
-          <span>⚠️ ${escapeHtml(condName)}</span>
+          <span class="title-with-icon">${svgIcon('warn', 'ic-sm ic-danger')}<span>${escapeHtml(condName)}</span></span>
           <button type="button" class="buff-remove" aria-label="Снять состояние">×</button>
         </div>
         <div class="active-cond-desc">${escapeHtml(condObj ? condObj.desc : '')}</div>
       `;
       card.querySelector('button').addEventListener('click', () => {
         state.conditions = state.conditions.filter((c) => c !== condName);
-        commit(`Снято состояние: ${condName}`);
+        commit(`Снято состояние: ${condName}`, 'counters');
       });
       activeCondContainer.appendChild(card);
     }
@@ -1132,7 +1336,7 @@
         if (active) state.conditions = state.conditions.filter((c) => c !== cond.name);
         else state.conditions.push(cond.name);
         haptic('selection');
-        commit(`${active ? 'Снято' : 'Наложено'} состояние: ${cond.name}`);
+        commit(`${active ? 'Снято' : 'Наложено'} состояние: ${cond.name}`, 'counters');
       });
       condGrid.appendChild(btn);
     }
@@ -1140,39 +1344,36 @@
     // Attacks
     const atkList = $('attackList');
     atkList.innerHTML = '';
-    const champBonus = hasBuff('Чемпион') ? 1 : 0;
     for (const atk of DATA.attacks) {
-      const hitTotal = atk.hit + (atk.id !== 'deadly_deal' ? champBonus : 0);
-      const dmgBonus = atk.dice.bonus + (atk.id !== 'deadly_deal' && atk.id !== 'claws' ? champBonus : 0);
       const item = document.createElement('div');
       item.className = 'attack-item';
       item.innerHTML = `
         <div class="attack-top">
           <div>
             <div class="attack-name">${atk.name}</div>
-            <div class="card-sub">${fmtSigned(hitTotal)} к попаданию · ${atk.dmgLabel}${champBonus && atk.id !== 'deadly_deal' ? ' (+1 Чемпион)' : ''}</div>
+            <div class="card-sub">${fmtSigned(atk.hit)} к попаданию · ${atk.dmgLabel}</div>
           </div>
           <div class="attack-btns">
-            <button type="button" class="btn-chip gold" data-roll-hit="${atk.id}">Атака ${fmtSigned(hitTotal)}</button>
+            <button type="button" class="btn-chip gold" data-roll-hit="${atk.id}">Атака ${fmtSigned(atk.hit)}</button>
             <button type="button" class="btn-chip danger" data-roll-dmg="${atk.id}">Урон</button>
           </div>
         </div>
         <div class="attack-note">${atk.note}</div>
       `;
       item.querySelector('[data-roll-hit]').addEventListener('click', () => {
-        rollD20Check(`Атака: ${atk.name}`, hitTotal);
+        rollD20Check(`Атака: ${atk.name}`, atk.hit);
       });
       item.querySelector('[data-roll-dmg]').addEventListener('click', () => {
         const res = rollDice(atk.dice.count, atk.dice.sides);
-        const total = Math.max(1, res.sum + dmgBonus);
+        const total = Math.max(1, res.sum + atk.dice.bonus);
         showRollToast(
           `Урон: ${atk.name}`,
-          `${atk.dice.count}к${atk.dice.sides}(${res.rolls.join('+')}) ${fmtSigned(dmgBonus)} ${atk.dice.damageType}`,
+          `${atk.dice.count}к${atk.dice.sides}(${res.rolls.join('+')}) ${fmtSigned(atk.dice.bonus)} ${atk.dice.damageType}`,
           total
         );
         haptic('impact', 'medium');
         addLog(`Урон (${atk.name}): ${total} ${atk.dice.damageType}`);
-        persistState();
+        persistState('log');
         renderLog();
       });
       atkList.appendChild(item);
@@ -1347,14 +1548,14 @@
         setGhStatus('busy', 'Удаление...');
         try {
           await GitHubStorage.deleteContent(fileMeta.remotePath, `Delete ${fileMeta.name}`);
-          await GitHubStorage.pushNotesIndex(state.notes);
+          await GitHubStorage.pushNotesIndex(state.notes, state.deletedNoteIds);
           setGhStatus('ok', 'Подключено');
         } catch (err) {
           setGhStatus('err', 'Ошибка sync');
           showRollToast('Ошибка удаления на GitHub', err.message, 'WARN', 'fumble');
         }
       }
-      commit(`Удалён файл: ${fileMeta.name}`);
+      commit(`Удалён файл: ${fileMeta.name}`, 'notes');
     };
 
     for (const note of notes) {
@@ -1371,8 +1572,8 @@
             </div>
           </div>
           <div class="note-card-actions">
-            <button type="button" class="btn-ghost-sm" data-edit-note>Изм.</button>
-            <button type="button" class="btn-ghost-sm" data-del-note>Удалить</button>
+            <button type="button" class="btn-icon-sm" data-edit-note title="Редактировать">${svgIcon('edit', 'ic-sm')}</button>
+            <button type="button" class="btn-icon-sm" data-del-note title="Удалить">${svgIcon('trash', 'ic-sm ic-danger')}</button>
           </div>
         </div>
         ${note.body ? `<div class="note-body-text">${escapeHtml(note.body)}</div>` : ''}
@@ -1385,7 +1586,7 @@
         $('noteTitleInput').value = note.title || '';
         $('noteBodyInput').value = note.body || '';
         $('noteTagSelect').value = note.tag || 'Общее';
-        $('noteFormTitle').textContent = '✏️ Редактирование заметки';
+        $('noteFormTitle').innerHTML = `${svgIcon('edit', 'ic-gold')}<span>Редактирование заметки</span>`;
         $('btnSaveNote').textContent = 'Обновить заметку';
         $('btnCancelNoteEdit').classList.remove('hidden');
         renderPendingFiles();
@@ -1394,6 +1595,8 @@
 
       card.querySelector('[data-del-note]').addEventListener('click', async () => {
         state.notes = state.notes.filter((n) => n.id !== note.id);
+        if (!Array.isArray(state.deletedNoteIds)) state.deletedNoteIds = [];
+        if (!state.deletedNoteIds.includes(note.id)) state.deletedNoteIds.push(note.id);
         for (const f of files) cachedFilesMap.delete(f.id);
         await NotesFileDB.deleteFilesByNote(note.id);
         if (ghToken) {
@@ -1404,7 +1607,7 @@
                 await GitHubStorage.deleteContent(f.remotePath, `Delete ${f.name}`);
               }
             }
-            await GitHubStorage.pushNotesIndex(state.notes);
+            await GitHubStorage.pushNotesIndex(state.notes, state.deletedNoteIds);
             setGhStatus('ok', 'Подключено');
           } catch (err) {
             setGhStatus('err', 'Ошибка sync');
@@ -1413,7 +1616,7 @@
         }
         if (editingNoteId === note.id) resetNoteForm();
         haptic('impact', 'light');
-        commit(`Удалена заметка: ${note.title}`);
+        commit(`Удалена заметка: ${note.title}`, 'notes');
       });
 
       const filesGrid = card.querySelector('.note-files-grid');
@@ -1422,8 +1625,8 @@
         const isCloud = Boolean(fileMeta.remoteUrl);
         const canUpload = !isCloud && Boolean(ghToken) && Boolean(localRec && localRec.blob);
         const statusBadge = isCloud
-          ? '<span class="file-badge-cloud">☁️ GitHub</span>'
-          : '<span class="file-badge-local">📱 Локально</span>';
+          ? '<span class="file-badge-cloud">GitHub</span>'
+          : '<span class="file-badge-local">Локально</span>';
 
         if (!localRec && !fileMeta.remoteUrl) {
           const missing = document.createElement('div');
@@ -1447,9 +1650,9 @@
             <div class="note-img-bar">
               <span class="note-file-name">${escapeHtml(fileMeta.name)} (${formatBytes(fileMeta.size)})${statusBadge}</span>
               <div class="note-file-btns">
-                ${canUpload ? '<button type="button" class="btn-ghost-sm" data-up title="Загрузить на GitHub">⬆️</button>' : ''}
-                <button type="button" class="btn-ghost-sm" data-dl>⬇️</button>
-                <button type="button" class="btn-ghost-sm" data-rm>✕</button>
+                ${canUpload ? `<button type="button" class="btn-icon-sm" data-up title="Загрузить на GitHub">${svgIcon('upload', 'ic-sm ic-gold')}</button>` : ''}
+                <button type="button" class="btn-icon-sm" data-dl title="Скачать">${svgIcon('download', 'ic-sm')}</button>
+                <button type="button" class="btn-icon-sm" data-rm title="Удалить">${svgIcon('trash', 'ic-sm ic-danger')}</button>
               </div>
             </div>
           `;
@@ -1463,14 +1666,14 @@
           row.className = 'note-file-row';
           row.innerHTML = `
             <div class="note-file-info">
-              <div class="note-file-name">📄 ${escapeHtml(fileMeta.name)}${statusBadge}</div>
+              <div class="note-file-name title-with-icon">${svgIcon('file', 'ic-sm ic-gold')}<span>${escapeHtml(fileMeta.name)}</span>${statusBadge}</div>
               <div class="note-file-size">${formatBytes(fileMeta.size)}</div>
             </div>
             <div class="note-file-btns">
-              ${canUpload ? '<button type="button" class="btn-ghost-sm" data-up title="Загрузить на GitHub">⬆️</button>' : ''}
+              ${canUpload ? `<button type="button" class="btn-icon-sm" data-up title="Загрузить на GitHub">${svgIcon('upload', 'ic-sm ic-gold')}</button>` : ''}
               <button type="button" class="btn-ghost-sm" data-open>Открыть</button>
-              <button type="button" class="btn-ghost-sm" data-dl>⬇️</button>
-              <button type="button" class="btn-ghost-sm" data-rm>✕</button>
+              <button type="button" class="btn-icon-sm" data-dl title="Скачать">${svgIcon('download', 'ic-sm')}</button>
+              <button type="button" class="btn-icon-sm" data-rm title="Удалить">${svgIcon('trash', 'ic-sm ic-danger')}</button>
             </div>
           `;
           if (canUpload) row.querySelector('[data-up]').addEventListener('click', () => uploadOneToGitHub(note, fileMeta));
@@ -1551,15 +1754,75 @@
       const box = document.createElement('div');
       box.className = 'coin-box';
       box.innerHTML = `<label for="coin_${key}">${label}</label><input id="coin_${key}" type="number" inputmode="numeric" min="0" value="${state.coins[key] || 0}" />`;
-      box.querySelector('input').addEventListener('change', (e) => {
+      const inputEl = box.querySelector('input');
+      const saveCoin = (e) => {
         state.coins[key] = Math.max(0, Number(e.target.value) || 0);
-        persistState();
-      });
+        persistState('counters');
+      };
+      inputEl.addEventListener('input', saveCoin);
+      inputEl.addEventListener('change', saveCoin);
       coinsGrid.appendChild(box);
     }
 
     const eqList = $('equipmentList');
-    eqList.innerHTML = DATA.equipment.map((e) => `<div>• ${e}</div>`).join('');
+    eqList.innerHTML = '';
+    const inv = state.inventory || [];
+    const attunedCount = inv.filter((it) => it.attuned).length;
+    $('attunedCount').textContent = String(attunedCount);
+
+    if (!inv.length) {
+      eqList.innerHTML = '<div class="card-sub">Инвентарь пуст. Нажмите «+ Предмет», чтобы добавить из каталога dnd.su или вручную.</div>';
+    } else {
+      for (const item of inv) {
+        const row = document.createElement('div');
+        row.className = 'inv-item';
+        row.innerHTML = `
+          <div class="inv-main">
+            <div class="inv-name-row">
+              <span class="inv-name">${escapeHtml(item.name)}</span>
+              ${item.cat ? `<span class="tag">${escapeHtml(item.cat)}</span>` : ''}
+            </div>
+            ${item.sub ? `<div class="inv-sub">${escapeHtml(item.sub)}</div>` : ''}
+          </div>
+          <div class="inv-controls">
+            ${item.url ? `<a class="inv-link" href="${escapeHtml(item.url)}" target="_blank" rel="noopener" title="Открыть на dnd.su">${svgIcon('link', 'ic-sm')}</a>` : ''}
+            <button type="button" class="inv-attune-btn ${item.attuned ? 'active' : ''}" data-attune title="Настройка на предмет">${svgIcon('star', 'ic-sm')}</button>
+            <button type="button" class="btn-tiny" data-qty-minus aria-label="Уменьшить">−</button>
+            <span class="inv-qty">${item.qty}</span>
+            <button type="button" class="btn-tiny" data-qty-plus aria-label="Увеличить">+</button>
+            <button type="button" class="btn-icon-sm" data-del-item title="Удалить">${svgIcon('trash', 'ic-sm ic-danger')}</button>
+          </div>
+        `;
+        row.querySelector('[data-attune]').addEventListener('click', () => {
+          const next = !item.attuned;
+          if (next && inv.filter((x) => x.attuned).length >= DATA.basics.attunementMax) {
+            showRollToast('Лимит настройки (3/3)', 'Уже настроено 3 предмета, но флаг переключён', '3+', 'fumble');
+          }
+          item.attuned = next;
+          haptic('selection');
+          commit(`${next ? 'Настроен' : 'Снята настройка'}: ${item.name}`, 'inventory');
+        });
+        row.querySelector('[data-qty-minus]').addEventListener('click', () => {
+          if (item.qty <= 1) {
+            state.inventory = state.inventory.filter((x) => x.id !== item.id);
+            commit(`Удалён предмет: ${item.name}`, 'inventory');
+          } else {
+            item.qty -= 1;
+            commit(null, 'inventory');
+          }
+        });
+        row.querySelector('[data-qty-plus]').addEventListener('click', () => {
+          item.qty += 1;
+          commit(null, 'inventory');
+        });
+        row.querySelector('[data-del-item]').addEventListener('click', () => {
+          state.inventory = state.inventory.filter((x) => x.id !== item.id);
+          haptic('impact', 'light');
+          commit(`Удалён предмет: ${item.name}`, 'inventory');
+        });
+        eqList.appendChild(row);
+      }
+    }
 
     const b = DATA.basics;
     $('bioBlock').innerHTML = `
@@ -1601,13 +1864,130 @@
     openModal('dialogModal');
   }
 
+  function switchTab(target) {
+    document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.target === target));
+    document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.dataset.tab === target));
+  }
+
+  function addItemToInventory(itemObj) {
+    if (!Array.isArray(state.inventory)) state.inventory = [];
+    const existing = state.inventory.find(
+      (x) => x.name.toLowerCase() === itemObj.name.toLowerCase() && (x.cat || '') === (itemObj.cat || '')
+    );
+    if (existing) {
+      existing.qty = (Number(existing.qty) || 1) + (Number(itemObj.qty) || 1);
+      if (itemObj.url && !existing.url) existing.url = itemObj.url;
+      haptic('notify', 'success');
+      showRollToast('Количество увеличено', `${existing.name} (×${existing.qty})`, `×${existing.qty}`, 'crit');
+      commit(`+1 в инвентарь: ${existing.name}`, 'inventory');
+      return;
+    }
+    state.inventory.unshift({
+      id: `inv_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name: itemObj.name,
+      qty: Math.max(1, Number(itemObj.qty) || 1),
+      cat: itemObj.cat || 'Снаряжение',
+      sub: itemObj.sub || '',
+      url: itemObj.url || '',
+      attuned: Boolean(itemObj.attuned),
+    });
+    haptic('notify', 'success');
+    showRollToast('Добавлено в инвентарь', itemObj.name, '+1', 'crit');
+    commit(`Добавлен предмет: ${itemObj.name}`, 'inventory');
+  }
+
+  function renderCatalogResults() {
+    const listEl = $('catalogResultsList');
+    const metaEl = $('catalogMetaText');
+    if (!listEl || !metaEl) return;
+
+    if (!dndCatalog) {
+      metaEl.textContent = dndCatalogLoading ? 'Загрузка каталога dnd.su...' : 'Каталог не загружен';
+      listEl.innerHTML = '';
+      return;
+    }
+
+    const q = ($('catalogSearchInput').value || '').trim().toLowerCase();
+    const primaryCats = ['Оружие', 'Доспех', 'Снаряжение', 'Инструменты', 'Зелье', 'Чудесный предмет'];
+
+    const filtered = dndCatalog.filter((it) => {
+      if (catalogCatFilter === '__other') {
+        if (primaryCats.includes(it.cat)) return false;
+      } else if (catalogCatFilter !== 'Все' && it.cat !== catalogCatFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return `${it.name} ${it.en || ''} ${it.sub || ''} ${it.cat || ''}`.toLowerCase().includes(q);
+    });
+
+    const shown = filtered.slice(0, 40);
+    metaEl.textContent = filtered.length > 40
+      ? `Показано 40 из ${filtered.length} (уточните поиск)`
+      : `Найдено: ${filtered.length} (всего в базе: ${dndCatalog.length})`;
+
+    listEl.innerHTML = '';
+    if (!shown.length) {
+      listEl.innerHTML = '<div class="card-sub">Ничего не найдено. Попробуйте другой запрос или добавьте предмет во вкладке «Вручную».</div>';
+      return;
+    }
+
+    for (const item of shown) {
+      const row = document.createElement('div');
+      row.className = 'catalog-row';
+      row.innerHTML = `
+        <div class="catalog-info">
+          <div class="catalog-name">${escapeHtml(item.name)}${item.en ? ` <span class="card-hint">(${escapeHtml(item.en)})</span>` : ''}</div>
+          <div class="catalog-sub">${escapeHtml(item.cat)}${item.sub ? ` · ${escapeHtml(item.sub)}` : ''}</div>
+        </div>
+        <div class="catalog-actions">
+          ${item.url ? `<a class="inv-link" href="${escapeHtml(item.url)}" target="_blank" rel="noopener" title="Открыть на dnd.su">${svgIcon('link', 'ic-sm')}</a>` : ''}
+          <button type="button" class="btn-chip gold btn-sm" data-add-cat>+1</button>
+        </div>
+      `;
+      row.querySelector('[data-add-cat]').addEventListener('click', () => addItemToInventory(item));
+      listEl.appendChild(row);
+    }
+  }
+
+  async function ensureCatalogLoaded() {
+    if (dndCatalog || dndCatalogLoading) {
+      renderCatalogResults();
+      return;
+    }
+    dndCatalogLoading = true;
+    renderCatalogResults();
+    try {
+      const res = await fetch('./dnd-catalog.json');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      dndCatalog = await res.json();
+    } catch {
+      dndCatalog = [];
+      showRollToast('Каталог недоступен', 'Не удалось загрузить dnd-catalog.json', 'ERR', 'fumble');
+    } finally {
+      dndCatalogLoading = false;
+      renderCatalogResults();
+    }
+  }
+
   function bindEvents() {
+    // Flush CloudStorage immediately if user minimizes/closes Mini App
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden' && pendingCloudSave) {
+        clearTimeout(cloudSaveTimer);
+        flushCloudSaves();
+      }
+    });
+    window.addEventListener('pagehide', () => {
+      if (pendingCloudSave) {
+        clearTimeout(cloudSaveTimer);
+        flushCloudSaves();
+      }
+    });
+
     // Bottom Navigation
     document.querySelectorAll('.nav-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const target = btn.dataset.target;
-        document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b === btn));
-        document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.dataset.tab === target));
+        switchTab(btn.dataset.target);
         haptic('selection');
       });
     });
@@ -1718,14 +2098,38 @@
       openDialog('Проявление эха (3 ур.)', `<p class="ability-desc" style="color:var(--text)">${DATA.echo.rules}</p>`);
     });
 
-    // Hit Dice & Inspiration
+    // Hit Dice (roll & manual +/-) & Inspiration
     $('btnUseHd10').addEventListener('click', () => spendHitDie('d10', false));
     $('btnUseHd8').addEventListener('click', () => spendHitDie('d8', false));
+    $('btnHd10Minus').addEventListener('click', () => {
+      if (state.hitDice.d10 <= 0) return;
+      state.hitDice.d10 -= 1;
+      commit(`Кость к10 скорректирована: ${state.hitDice.d10}/${DATA.hitDice.d10.max}`, 'counters');
+    });
+    $('btnHd10Plus').addEventListener('click', () => {
+      if (state.hitDice.d10 >= DATA.hitDice.d10.max) return;
+      state.hitDice.d10 += 1;
+      commit(`Кость к10 скорректирована: ${state.hitDice.d10}/${DATA.hitDice.d10.max}`, 'counters');
+    });
+    $('btnHd8Minus').addEventListener('click', () => {
+      if (state.hitDice.d8 <= 0) return;
+      state.hitDice.d8 -= 1;
+      commit(`Кость к8 скорректирована: ${state.hitDice.d8}/${DATA.hitDice.d8.max}`, 'counters');
+    });
+    $('btnHd8Plus').addEventListener('click', () => {
+      if (state.hitDice.d8 >= DATA.hitDice.d8.max) return;
+      state.hitDice.d8 += 1;
+      commit(`Кость к8 скорректирована: ${state.hitDice.d8}/${DATA.hitDice.d8.max}`, 'counters');
+    });
     $('btnInspiration').addEventListener('click', () => {
       state.inspiration = !state.inspiration;
       haptic('selection');
-      commit(state.inspiration ? 'Получено Героическое вдохновение' : 'Потрачено Героическое вдохновение');
+      commit(state.inspiration ? 'Получено Героическое вдохновение' : 'Потрачено Героическое вдохновение', 'counters');
     });
+
+    // Quick Combat Strip Action Buttons
+    $('btnQcWind').addEventListener('click', () => $('btnUseSecondWind').click());
+    $('btnQcSurge').addEventListener('click', () => $('btnUseActionSurge').click());
 
     // Custom Buff Dialog
     $('btnAddCustomBuff').addEventListener('click', () => {
@@ -1860,7 +2264,21 @@
       state.oraclePortentUsed = true;
       showRollToast('Колода оракула (Реакция)', `Бросок к20 существа в 60 фт. заменён на ${state.oraclePortent}`, state.oraclePortent);
       haptic('impact', 'medium');
-      commit(`Колода оракула: к20 (${state.oraclePortent}) применён реакцией`);
+      commit(`Колода оракула: к20 (${state.oraclePortent}) применён реакцией`, 'counters');
+    });
+
+    $('btnSetOracleManual').addEventListener('click', () => {
+      const val = Math.floor(Number($('oracleManualInput').value));
+      if (!val || val < 1 || val > 20) {
+        showRollToast('Некорректный к20', 'Введите число от 1 до 20', 'ERR', 'fumble');
+        return;
+      }
+      $('oracleManualInput').value = '';
+      state.oraclePortent = val;
+      state.oraclePortentUsed = false;
+      showRollToast('Колода оракула (вручную)', 'Записан результат к20 на 8 часов', val, val === 20 ? 'crit' : '');
+      haptic('notify', 'success');
+      commit(`Колода оракула: записан к20 = ${val} (вручную)`, 'counters');
     });
 
     $('btnUseDivination').addEventListener('click', () => {
@@ -1881,7 +2299,17 @@
       commit(`Счётчик повторов Предсказания: ${state.oracleRepeatCount * 25}%`);
     });
 
-    // Notes & File Attachments + GitHub Sync
+    // Notes, Inventory Modal & GitHub Sync
+    $('ghSyncStatus').addEventListener('click', () => {
+      switchTab('sheet');
+      const acc = $('ghSyncAccordion');
+      if (acc) acc.open = true;
+      setTimeout(() => {
+        const card = $('ghCloudSettingsCard');
+        if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 60);
+    });
+
     $('btnSaveGhToken').addEventListener('click', async () => {
       const tok = ($('ghTokenInput').value || '').trim();
       if (!tok) {
@@ -1894,21 +2322,63 @@
         saveGhTokenValue(tok);
         setGhStatus('ok', 'Подключено');
         haptic('notify', 'success');
-        showRollToast('GitHub подключён', 'Вложения будут сохраняться в ветку attachments', 'OK', 'crit');
+        showRollToast('GitHub подключён', 'Заметки, файлы и счётчики синхронизируются с веткой attachments', 'OK', 'crit');
         await syncNotesFromGitHub(false);
+        await syncStateFromGitHub(false);
         renderNotes();
       } catch (err) {
         setGhStatus('err', 'Неверный токен');
         showRollToast('Ошибка проверки токена', err.message, 'ERR', 'fumble');
       }
     });
+    $('btnSyncStateGh').addEventListener('click', () => syncStateFromGitHub(true));
     $('btnPullGhNotes').addEventListener('click', () => syncNotesFromGitHub(true));
     $('btnClearGhToken').addEventListener('click', () => {
       $('ghTokenInput').value = '';
       saveGhTokenValue('');
       setGhStatus('readonly', 'Только чтение');
       renderNotes();
-      showRollToast('Токен удалён', 'Теперь заметки работают локально / только на чтение с GitHub', 'OK');
+      showRollToast('Токен удалён', 'Теперь синхронизация работает только на чтение с GitHub', 'OK');
+    });
+
+    // Add Inventory Item Modal (#5)
+    $('btnOpenAddItem').addEventListener('click', () => {
+      openModal('addItemModal');
+      ensureCatalogLoaded();
+    });
+    document.querySelectorAll('[data-item-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tab = btn.dataset.itemTab;
+        document.querySelectorAll('[data-item-tab]').forEach((b) => b.classList.toggle('active', b === btn));
+        $('itemTabCatalog').classList.toggle('hidden', tab !== 'catalog');
+        $('itemTabManual').classList.toggle('hidden', tab !== 'manual');
+      });
+    });
+    $('catalogSearchInput').addEventListener('input', renderCatalogResults);
+    document.querySelectorAll('[data-cat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        catalogCatFilter = btn.dataset.cat;
+        document.querySelectorAll('[data-cat]').forEach((b) => b.classList.toggle('active', b === btn));
+        renderCatalogResults();
+      });
+    });
+    $('btnAddManualItem').addEventListener('click', () => {
+      const name = ($('manualItemName').value || '').trim();
+      if (!name) {
+        showRollToast('Укажите название', 'Введите название предмета', 'ERR', 'fumble');
+        return;
+      }
+      const qty = Math.max(1, Number($('manualItemQty').value) || 1);
+      const cat = $('manualItemCat').value || 'Снаряжение';
+      const sub = ($('manualItemSub').value || '').trim();
+      const attuned = $('manualItemAttuned').checked;
+
+      addItemToInventory({ name, qty, cat, sub, attuned });
+      $('manualItemName').value = '';
+      $('manualItemQty').value = '1';
+      $('manualItemSub').value = '';
+      $('manualItemAttuned').checked = false;
+      closeModal('addItemModal');
     });
 
     $('btnAttachFiles').addEventListener('click', () => $('noteFilesInput').click());
@@ -2067,4 +2537,5 @@
   render();
   refreshFilesCache();
   syncNotesFromGitHub(false);
+  syncStateFromGitHub(false);
 })();

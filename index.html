@@ -8,6 +8,135 @@
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
+  <!-- Unified SVG Icon Sprite -->
+  <svg class="svg-sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="ic-combat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 21s-7-4.4-9-9.2C1.4 8.2 3.8 4.5 7.4 4.5c2 0 3.6 1 4.6 2.4 1-1.4 2.6-2.4 4.6-2.4 3.6 0 6 3.7 4.4 7.3C19 16.6 12 21 12 21z"/>
+    </symbol>
+    <symbol id="ic-spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/>
+    </symbol>
+    <symbol id="ic-note" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/>
+      <path d="M14 3v6h6M8 13h8M8 17h5"/>
+    </symbol>
+    <symbol id="ic-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="8" r="4"/>
+      <path d="M4 20c0-3.8 3.6-6 8-6s8 2.2 8 6"/>
+    </symbol>
+    <symbol id="ic-skull" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 3a7 7 0 0 0-7 7c0 2.5 1.3 4.5 3 5.7V19h8v-3.3c1.7-1.2 3-3.2 3-5.7a7 7 0 0 0-7-7z"/>
+      <circle cx="9.5" cy="10.5" r="1"/><circle cx="14.5" cy="10.5" r="1"/>
+      <path d="M10 19v-2M14 19v-2"/>
+    </symbol>
+    <symbol id="ic-echo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 3c-4.4 0-7 3.2-7 7.5V20l2.3-1.6L9.7 20l2.3-1.6L14.3 20l2.4-1.6L19 20v-9.5C19 6.2 16.4 3 12 3z"/>
+      <circle cx="9.5" cy="10" r="1"/><circle cx="14.5" cy="10" r="1"/>
+    </symbol>
+    <symbol id="ic-mask" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 6c4-1.5 12-1.5 16 0v5c0 4.5-3.6 8-8 8s-8-3.5-8-8V6z"/>
+      <path d="M8 10.5h2M14 10.5h2M9.5 14.5c1.5 1 3.5 1 5 0"/>
+    </symbol>
+    <symbol id="ic-sword" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M14.5 3.5L20.5 3.5l0 6-9.5 9.5-6-6L14.5 3.5z"/>
+      <path d="M4 20l4-4M7.5 11.5l5 5"/>
+    </symbol>
+    <symbol id="ic-bolt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="9"/>
+      <path d="M12 7v5l3 2"/>
+    </symbol>
+    <symbol id="ic-wind" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 8h11a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h8"/>
+    </symbol>
+    <symbol id="ic-cards" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="6" y="4" width="12" height="16" rx="2"/>
+      <path d="M12 9l2.5 3-2.5 3-2.5-3z"/>
+    </symbol>
+    <symbol id="ic-coin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="8"/>
+      <path d="M12 8v8M9.5 10.5c0-1 1.1-1.5 2.5-1.5s2.5.6 2.5 1.5-1.1 1.4-2.5 1.5-2.5.6-2.5 1.5 1.1 1.5 2.5 1.5 2.5-.6 2.5-1.5"/>
+    </symbol>
+    <symbol id="ic-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6z"/>
+      <circle cx="12" cy="12" r="2.5"/>
+    </symbol>
+    <symbol id="ic-d20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <polygon points="12 2 21 7 21 17 12 22 3 17 3 7"/>
+      <path d="M12 2l4.5 7.5H7.5L12 2zm0 20l4.5-6.5h-9L12 22zM3 7l4.5 2.5L7.5 15.5 3 17M21 7l-4.5 2.5v6L21 17"/>
+    </symbol>
+    <symbol id="ic-target" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>
+    </symbol>
+    <symbol id="ic-bag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 8h12l1 12H5L6 8z"/>
+      <path d="M9 8V6a3 3 0 0 1 6 0v2"/>
+    </symbol>
+    <symbol id="ic-id" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3" y="5" width="18" height="14" rx="2"/>
+      <circle cx="9" cy="11" r="2"/>
+      <path d="M6.5 15.5c.6-1.3 1.7-2 2.5-2s1.9.7 2.5 2M14 10h4M14 14h4"/>
+    </symbol>
+    <symbol id="ic-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="9"/>
+      <path d="M12 7v5l3.5 2"/>
+    </symbol>
+    <symbol id="ic-cloud" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M7 18h10a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.2 8.7 4 4 0 0 0 7 18z"/>
+    </symbol>
+    <symbol id="ic-save" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5 3h11l4 4v14H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/>
+      <path d="M7 3v5h8V3M8 21v-6h8v6"/>
+    </symbol>
+    <symbol id="ic-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <path d="M12 5v14M5 12h14"/>
+    </symbol>
+    <symbol id="ic-clip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21.4 11.1l-9.2 9.2a5 5 0 0 1-7.1-7.1l9.2-9.2a3.3 3.3 0 0 1 4.7 4.7l-9.2 9.2a1.7 1.7 0 0 1-2.4-2.4l8.5-8.5"/>
+    </symbol>
+    <symbol id="ic-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>
+    </symbol>
+    <symbol id="ic-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>
+    </symbol>
+    <symbol id="ic-edit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/>
+    </symbol>
+    <symbol id="ic-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>
+    </symbol>
+    <symbol id="ic-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 12a9 9 0 1 1-2.6-6.4L21 8M21 3v5h-5"/>
+    </symbol>
+    <symbol id="ic-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M14 4h6v6M10 14L20 4M19 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h6"/>
+    </symbol>
+    <symbol id="ic-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>
+    </symbol>
+    <symbol id="ic-star" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <polygon points="12 2 15.1 8.3 22 9.3 17 14.1 18.2 21 12 17.8 5.8 21 7 14.1 2 9.3 8.9 8.3"/>
+    </symbol>
+    <symbol id="ic-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>
+    </symbol>
+    <symbol id="ic-warn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>
+      <path d="M12 9v4M12 17h.01"/>
+    </symbol>
+    <symbol id="ic-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+      <path d="M14 2v6h6"/>
+    </symbol>
+    <symbol id="ic-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="4"/>
+      <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>
+    </symbol>
+    <symbol id="ic-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>
+    </symbol>
+  </svg>
+
   <div class="app-shell">
     <!-- Sticky Top Header -->
     <header class="top-bar">
@@ -38,20 +167,13 @@
     <main class="main-content">
       <!-- TAB 1: БОЙ -->
       <section class="tab-panel active" id="tab-combat" data-tab="combat">
-        <!-- Hero Visual Banner -->
+        <!-- Hero Visual Banner (clean artwork without duplicate stats) -->
         <button type="button" class="hero-visual-card" id="heroVisualCard" aria-label="Открыть полный портрет">
           <img src="./portrait.jpg" alt="Экафлип — Рыцарь Эха" class="hero-visual-img" />
           <div class="hero-visual-aura"></div>
-          <div class="hero-visual-overlay">
-            <div class="hero-visual-title">
-              <strong>Экафлип</strong>
-              <span>Шарлатан · Рыцарь Эха 6</span>
-            </div>
-            <div class="hero-visual-badges">
-              <span class="hero-badge" id="heroEchoBadge">Эхо: нет</span>
-              <span class="hero-badge" id="heroStatusBadge">54 / 54 ХП</span>
-            </div>
-          </div>
+          <span class="hero-expand-badge" aria-hidden="true">
+            <svg class="ic ic-sm"><use href="#ic-expand"></use></svg>
+          </span>
         </button>
 
         <!-- HP Card -->
@@ -83,7 +205,6 @@
             <div class="hp-bar-temp" id="hpBarTemp" style="width: 0%"></div>
           </div>
 
-          <!-- Quick HP controls -->
           <div class="hp-controls">
             <div class="hp-step-group">
               <button type="button" class="btn-chip danger" data-hp-delta="-5">-5</button>
@@ -106,15 +227,65 @@
               <strong id="maxHpModVal">0</strong>
               <button type="button" class="btn-tiny" id="btnMaxModPlus">+</button>
             </div>
-            <button type="button" class="btn-ghost-sm" id="btnClearTemp">Сброс врем.</button>
+            <button type="button" class="btn-ghost-sm hidden" id="btnClearTemp">Сброс врем.</button>
           </div>
         </article>
 
-        <!-- Death Saves (auto-highlights when HP == 0 or manually toggled) -->
-        <article class="card death-card" id="deathSavesCard">
+        <!-- Quick Combat Charges Strip (#2) -->
+        <article class="card">
+          <div class="card-header-compact">
+            <span class="card-title title-with-icon">
+              <svg class="ic ic-gold"><use href="#ic-spark"></use></svg>
+              <span>Заряды в бою</span>
+            </span>
+            <span class="card-hint">Быстрый доступ</span>
+          </div>
+          <div class="quick-charges-grid" id="quickChargesGrid">
+            <div class="charge-tile">
+              <div class="charge-tile-head">
+                <span>Трюки</span>
+                <strong id="qcTrickVal">4/4</strong>
+              </div>
+              <div class="pip-row" id="qcTrickPips"></div>
+            </div>
+            <div class="charge-tile">
+              <div class="charge-tile-head">
+                <span>Инкарнация</span>
+                <strong id="qcUnleashVal">2/2</strong>
+              </div>
+              <div class="pip-row" id="qcUnleashPips"></div>
+            </div>
+            <div class="charge-tile">
+              <div class="charge-tile-head">
+                <span>Всплеск</span>
+                <strong id="qcSurgeVal">1/1</strong>
+              </div>
+              <div class="charge-tile-row">
+                <div class="pip-row" id="qcSurgePips"></div>
+                <button type="button" class="btn-ghost-sm" id="btnQcSurge">Тратить</button>
+              </div>
+            </div>
+            <div class="charge-tile">
+              <div class="charge-tile-head">
+                <span>2-е дыхание</span>
+                <strong id="qcWindVal">1/1</strong>
+              </div>
+              <div class="charge-tile-row">
+                <div class="pip-row" id="qcWindPips"></div>
+                <button type="button" class="btn-ghost-sm heal-text" id="btnQcWind">1к10+5</button>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- Death Saves (auto-shown only at 0 HP) -->
+        <article class="card death-card hidden" id="deathSavesCard">
           <div class="card-header-compact">
             <div>
-              <span class="card-title">💀 Спасброски от смерти</span>
+              <span class="card-title title-with-icon">
+                <svg class="ic ic-danger"><use href="#ic-skull"></use></svg>
+                <span>Спасброски от смерти</span>
+              </span>
               <span class="card-hint" id="deathFateHint"></span>
             </div>
             <button type="button" class="btn-ghost-sm" id="btnRollDeathSave">Бросить к20</button>
@@ -135,7 +306,10 @@
         <article class="card echo-card" id="echoCard">
           <div class="card-header-compact">
             <div>
-              <span class="card-title">👻 Проявление эха</span>
+              <span class="card-title title-with-icon">
+                <svg class="ic ic-echo"><use href="#ic-echo"></use></svg>
+                <span>Проявление эха</span>
+              </span>
               <div class="card-sub">КЗ 17 · 1 хит · 30 фт. · иммунитет ко всем состояниям</div>
             </div>
             <button type="button" class="btn-echo-toggle" id="btnToggleEcho">Призвать</button>
@@ -149,16 +323,24 @@
           </div>
         </article>
 
-        <!-- Hit Dice, Inspiration, Exhaustion -->
+        <!-- Hit Dice (with manual +/-), Inspiration, Exhaustion -->
         <article class="card compact-grid-card">
-          <div class="resource-row">
+          <div class="resource-row hd-block-row">
             <div>
               <div class="res-title">Кости хитов</div>
               <div class="res-sub">Воин 5к10 · Эрудит 1к8 (+2 ТЕЛ)</div>
             </div>
-            <div class="hd-controls">
-              <button type="button" class="btn-hd" id="btnUseHd10">к10: <strong id="hd10Val">5/5</strong></button>
-              <button type="button" class="btn-hd" id="btnUseHd8">к8: <strong id="hd8Val">1/1</strong></button>
+            <div class="hd-controls-col">
+              <div class="hd-manual-row">
+                <button type="button" class="btn-tiny" id="btnHd10Minus" aria-label="Убавить к10">−</button>
+                <button type="button" class="btn-hd" id="btnUseHd10">к10: <strong id="hd10Val">5/5</strong></button>
+                <button type="button" class="btn-tiny" id="btnHd10Plus" aria-label="Добавить к10">+</button>
+              </div>
+              <div class="hd-manual-row">
+                <button type="button" class="btn-tiny" id="btnHd8Minus" aria-label="Убавить к8">−</button>
+                <button type="button" class="btn-hd" id="btnUseHd8">к8: <strong id="hd8Val">1/1</strong></button>
+                <button type="button" class="btn-tiny" id="btnHd8Plus" aria-label="Добавить к8">+</button>
+              </div>
             </div>
           </div>
 
@@ -186,7 +368,10 @@
         <!-- Conditions & Active Buffs -->
         <article class="card">
           <div class="card-header-compact">
-            <span class="card-title">🎭 Состояния и эффекты</span>
+            <span class="card-title title-with-icon">
+              <svg class="ic ic-gold"><use href="#ic-mask"></use></svg>
+              <span>Состояния и эффекты</span>
+            </span>
             <button type="button" class="btn-ghost-sm" id="btnAddCustomBuff">+ Эффект</button>
           </div>
           <div class="active-buffs-list" id="activeBuffsList"></div>
@@ -200,7 +385,10 @@
         <!-- Quick Attacks -->
         <article class="card">
           <div class="card-header-compact">
-            <span class="card-title">⚔️ Оружие и атаки</span>
+            <span class="card-title title-with-icon">
+              <svg class="ic ic-gold"><use href="#ic-sword"></use></svg>
+              <span>Оружие и атаки</span>
+            </span>
             <span class="card-hint">2 атаки за Атаку (+1 от Эха)</span>
           </div>
           <div class="attack-list" id="attackList"></div>
@@ -214,7 +402,10 @@
         <article class="card ability-card">
           <div class="ability-top">
             <div>
-              <div class="ability-title">Второе дыхание</div>
+              <div class="ability-title title-with-icon">
+                <svg class="ic ic-heal"><use href="#ic-wind"></use></svg>
+                <span>Второе дыхание</span>
+              </div>
               <div class="ability-meta">Бонусное действие · Восст. 1к10+5 хитов</div>
             </div>
             <div class="pip-row" id="secondWindPips"></div>
@@ -228,7 +419,10 @@
         <article class="card ability-card">
           <div class="ability-top">
             <div>
-              <div class="ability-title">Всплеск действий</div>
+              <div class="ability-title title-with-icon">
+                <svg class="ic ic-gold"><use href="#ic-spark"></use></svg>
+                <span>Всплеск действий</span>
+              </div>
               <div class="ability-meta">В свой ход · +1 действие</div>
             </div>
             <div class="pip-row" id="actionSurgePips"></div>
@@ -242,7 +436,10 @@
         <article class="card ability-card">
           <div class="ability-top">
             <div>
-              <div class="ability-title">Набор трюков (Эрудит)</div>
+              <div class="ability-title title-with-icon">
+                <svg class="ic ic-gold"><use href="#ic-bolt"></use></svg>
+                <span>Набор трюков (Эрудит)</span>
+              </div>
               <div class="ability-meta">Сл спасбросков: 11 · Короткий/долгий отдых</div>
             </div>
             <div class="pip-row" id="trickPointsPips"></div>
@@ -289,7 +486,10 @@
         <article class="card ability-card">
           <div class="ability-top">
             <div>
-              <div class="ability-title">Высвобождение инкарнации</div>
+              <div class="ability-title title-with-icon">
+                <svg class="ic ic-echo"><use href="#ic-echo"></use></svg>
+                <span>Высвобождение инкарнации</span>
+              </div>
               <div class="ability-meta">Мод. ТЕЛ (2) · При действии Атака</div>
             </div>
             <div class="pip-row" id="unleashPips"></div>
@@ -303,7 +503,10 @@
         <article class="card ability-card">
           <div class="ability-top">
             <div>
-              <div class="ability-title">Никогда не говорите, какие у меня шансы</div>
+              <div class="ability-title title-with-icon">
+                <svg class="ic ic-gold"><use href="#ic-cards"></use></svg>
+                <span>Никогда не говорите, какие у меня шансы</span>
+              </div>
               <div class="ability-meta">Действие (1к6) · Долгий отдых или кость хитов</div>
             </div>
             <div class="pip-row" id="oddsPips"></div>
@@ -327,7 +530,10 @@
         <article class="card ability-card">
           <div class="ability-top">
             <div>
-              <div class="ability-title">Монета Экафлипа</div>
+              <div class="ability-title title-with-icon">
+                <svg class="ic ic-gold"><use href="#ic-coin"></use></svg>
+                <span>Монета Экафлипа</span>
+              </div>
               <div class="ability-meta">Перед проверкой навыка (1к4)</div>
             </div>
           </div>
@@ -343,7 +549,10 @@
         <article class="card ability-card">
           <div class="ability-top">
             <div>
-              <div class="ability-title">Разбрасывание карт</div>
+              <div class="ability-title title-with-icon">
+                <svg class="ic ic-echo"><use href="#ic-cards"></use></svg>
+                <span>Разбрасывание карт</span>
+              </div>
               <div class="ability-meta">Колода шулера · 3 круг, Сл 15 · 1/рассвет</div>
             </div>
             <div class="pip-row" id="sprayCardsPips"></div>
@@ -357,7 +566,10 @@
         <article class="card ability-card">
           <div class="ability-top">
             <div>
-              <div class="ability-title">Колода оракула (настроена)</div>
+              <div class="ability-title title-with-icon">
+                <svg class="ic ic-gold"><use href="#ic-eye"></use></svg>
+                <span>Колода оракула (настроена)</span>
+              </div>
               <div class="ability-meta">Гадание к20 (8 ч.) + Предсказание 1/рассвет</div>
             </div>
             <div class="pip-row" id="oracleDivinationPips"></div>
@@ -370,8 +582,12 @@
               </div>
               <div class="oracle-portent-btns">
                 <button type="button" class="btn-chip gold" id="btnRollOracle">Бросить к20</button>
-                <button type="button" class="btn-chip" id="btnUseOraclePortent">Заменить бросок</button>
+                <button type="button" class="btn-chip" id="btnUseOraclePortent">Заменить</button>
               </div>
+            </div>
+            <div class="oracle-manual-row">
+              <input type="number" id="oracleManualInput" class="num-input" inputmode="numeric" min="1" max="20" placeholder="Свой к20 (1–20)" />
+              <button type="button" class="btn-chip" id="btnSetOracleManual">Записать</button>
             </div>
             <div class="oracle-div-row">
               <button type="button" class="btn-action" id="btnUseDivination">Предсказание</button>
@@ -394,29 +610,12 @@
 
       <!-- TAB 3: ЗАМЕТКИ -->
       <section class="tab-panel" id="tab-notes" data-tab="notes">
-        <article class="card">
-          <details class="accordion" id="ghSyncAccordion">
-            <summary class="gh-summary-row">
-              <span>☁️ Хранилище GitHub (ветка attachments)</span>
-              <span class="gh-sync-status" id="ghSyncStatus">Только чтение</span>
-            </summary>
-            <div class="gh-sync-box">
-              <p class="card-sub">
-                Токен хранится только в вашем Telegram CloudStorage / localStorage и никогда не попадает в репозиторий. Файлы до 20 МБ загружаются в ветку <code>attachments</code> и доступны со всех устройств.
-              </p>
-              <input type="password" id="ghTokenInput" class="num-input" autocomplete="off" placeholder="GitHub token (github_pat_... / ghp_...)" />
-              <div class="gh-sync-actions">
-                <button type="button" class="btn-chip gold" id="btnSaveGhToken">Сохранить и проверить</button>
-                <button type="button" class="btn-chip" id="btnPullGhNotes">Обновить с GitHub</button>
-                <button type="button" class="btn-ghost-sm" id="btnClearGhToken">Удалить токен</button>
-              </div>
-            </div>
-          </details>
-        </article>
-
         <article class="card note-editor-card">
           <div class="card-header-compact">
-            <span class="card-title" id="noteFormTitle">📝 Новая заметка</span>
+            <span class="card-title title-with-icon" id="noteFormTitle">
+              <svg class="ic ic-gold"><use href="#ic-edit"></use></svg>
+              <span>Новая заметка</span>
+            </span>
             <button type="button" class="btn-ghost-sm hidden" id="btnCancelNoteEdit">Отмена</button>
           </div>
           <div class="note-form">
@@ -433,7 +632,10 @@
             <textarea id="noteBodyInput" class="note-textarea" rows="4" placeholder="Текст заметки, квесты, имена НПС, подсказки..."></textarea>
             <div class="pending-files-list" id="notePendingFiles"></div>
             <div class="note-form-actions">
-              <button type="button" class="btn-chip" id="btnAttachFiles">📎 Прикрепить файлы</button>
+              <button type="button" class="btn-chip btn-with-icon" id="btnAttachFiles">
+                <svg class="ic ic-sm"><use href="#ic-clip"></use></svg>
+                <span>Прикрепить файлы</span>
+              </button>
               <button type="button" class="btn-action gold" id="btnSaveNote">Сохранить заметку</button>
             </div>
             <input type="file" id="noteFilesInput" multiple class="hidden" />
@@ -442,9 +644,18 @@
 
         <article class="card">
           <div class="card-header-compact">
-            <span class="card-title">🗂 Заметки и вложения</span>
-            <span class="card-hint" id="notesStorageInfo">0 файлов</span>
+            <span class="card-title title-with-icon">
+              <svg class="ic ic-gold"><use href="#ic-note"></use></svg>
+              <span>Заметки и вложения</span>
+            </span>
+            <div class="notes-sync-mini">
+              <button type="button" class="gh-sync-status" id="ghSyncStatus" title="Настройка GitHub в разделе Лист">Только чтение</button>
+              <button type="button" class="btn-icon-sm" id="btnPullGhNotes" title="Обновить с GitHub" aria-label="Обновить с GitHub">
+                <svg class="ic ic-sm"><use href="#ic-refresh"></use></svg>
+              </button>
+            </div>
           </div>
+          <div class="notes-meta-sub" id="notesStorageInfo">Файлы хранятся локально</div>
           <input type="search" id="notesSearchInput" class="search-input note-search-full" placeholder="Поиск по заголовку, тексту или имени файла..." />
           <div class="note-filter-row" id="noteFilterChips">
             <button type="button" class="cond-chip active" data-note-filter="Все">Все</button>
@@ -463,7 +674,10 @@
       <section class="tab-panel" id="tab-sheet" data-tab="sheet">
         <article class="card">
           <div class="card-header-compact">
-            <span class="card-title">🎲 Характеристики и спасброски</span>
+            <span class="card-title title-with-icon">
+              <svg class="ic ic-gold"><use href="#ic-d20"></use></svg>
+              <span>Характеристики и спасброски</span>
+            </span>
             <span class="card-hint">Бонус владения +3</span>
           </div>
           <div class="abilities-grid" id="abilitiesGrid"></div>
@@ -471,7 +685,10 @@
 
         <article class="card">
           <div class="card-header-compact">
-            <span class="card-title">🎯 Навыки (18)</span>
+            <span class="card-title title-with-icon">
+              <svg class="ic ic-gold"><use href="#ic-target"></use></svg>
+              <span>Навыки (18)</span>
+            </span>
             <span class="card-hint">П. Восприятие 14</span>
           </div>
           <div class="skills-list" id="skillsList"></div>
@@ -479,28 +696,45 @@
 
         <article class="card">
           <div class="card-header-compact">
-            <span class="card-title">🪙 Кошелёк</span>
+            <span class="card-title title-with-icon">
+              <svg class="ic ic-gold"><use href="#ic-coin"></use></svg>
+              <span>Кошелёк</span>
+            </span>
           </div>
           <div class="coins-grid" id="coinsGrid"></div>
         </article>
 
+        <!-- Editable Inventory (#5) -->
         <article class="card">
-          <details class="accordion" open>
-            <summary>🎒 Снаряжение и настройка (2/3)</summary>
-            <div class="equip-list" id="equipmentList"></div>
-          </details>
+          <div class="card-header-compact">
+            <span class="card-title title-with-icon">
+              <svg class="ic ic-gold"><use href="#ic-bag"></use></svg>
+              <span>Инвентарь · Настр.: <span id="attunedCount">2</span>/3</span>
+            </span>
+            <button type="button" class="btn-chip gold btn-with-icon btn-sm" id="btnOpenAddItem">
+              <svg class="ic ic-sm"><use href="#ic-plus"></use></svg>
+              <span>Предмет</span>
+            </button>
+          </div>
+          <div class="equip-list" id="equipmentList"></div>
         </article>
 
         <article class="card">
           <details class="accordion">
-            <summary>🪪 Внешность, предыстория и владения</summary>
+            <summary class="title-with-icon">
+              <svg class="ic ic-sm"><use href="#ic-id"></use></svg>
+              <span>Внешность, предыстория и владения</span>
+            </summary>
             <div class="bio-block" id="bioBlock"></div>
           </details>
         </article>
 
         <article class="card">
           <details class="accordion">
-            <summary>📜 Журнал сессии</summary>
+            <summary class="title-with-icon">
+              <svg class="ic ic-sm"><use href="#ic-clock"></use></svg>
+              <span>Журнал сессии</span>
+            </summary>
             <div class="log-panel-head">
               <span class="card-hint">Последние 30 бросков и событий</span>
               <button type="button" class="btn-ghost-sm" id="btnClearLog">Очистить</button>
@@ -509,9 +743,36 @@
           </details>
         </article>
 
+        <!-- GitHub Cloud Sync Settings (moved from Notes top) -->
+        <article class="card" id="ghCloudSettingsCard">
+          <details class="accordion" id="ghSyncAccordion">
+            <summary class="gh-summary-row">
+              <span class="title-with-icon">
+                <svg class="ic ic-sm ic-gold"><use href="#ic-cloud"></use></svg>
+                <span>Облако GitHub (ветка attachments)</span>
+              </span>
+              <span class="gh-sync-status" id="ghSyncStatusSheet">Только чтение</span>
+            </summary>
+            <div class="gh-sync-box">
+              <p class="card-sub">
+                Токен хранится только в Telegram CloudStorage / localStorage. При наличии токена в ветку <code>attachments</code> сохраняются файлы (до 20 МБ), заметки (<code>notes.json</code>) и резервная копия счётчиков и инвентаря (<code>state.json</code>).
+              </p>
+              <input type="password" id="ghTokenInput" class="num-input" autocomplete="off" placeholder="GitHub token (github_pat_... / ghp_...)" />
+              <div class="gh-sync-actions">
+                <button type="button" class="btn-chip gold" id="btnSaveGhToken">Сохранить и проверить</button>
+                <button type="button" class="btn-chip" id="btnSyncStateGh">Синхр. счётчики</button>
+                <button type="button" class="btn-ghost-sm" id="btnClearGhToken">Удалить токен</button>
+              </div>
+            </div>
+          </details>
+        </article>
+
         <article class="card">
           <div class="card-header-compact">
-            <span class="card-title">💾 Сохранение и перенос</span>
+            <span class="card-title title-with-icon">
+              <svg class="ic ic-gold"><use href="#ic-save"></use></svg>
+              <span>Сохранение и перенос</span>
+            </span>
           </div>
           <div class="backup-actions">
             <button type="button" class="btn-chip" id="btnExportState">Экспорт JSON</button>
@@ -526,19 +787,19 @@
     <!-- Bottom Tab Navigation -->
     <nav class="bottom-nav" aria-label="Разделы">
       <button type="button" class="nav-btn active" data-target="combat">
-        <span class="nav-icon">❤️</span>
+        <svg class="ic nav-ic"><use href="#ic-combat"></use></svg>
         <span class="nav-label">Бой</span>
       </button>
       <button type="button" class="nav-btn" data-target="abilities">
-        <span class="nav-icon">⚡</span>
+        <svg class="ic nav-ic"><use href="#ic-spark"></use></svg>
         <span class="nav-label">Умения</span>
       </button>
       <button type="button" class="nav-btn" data-target="notes">
-        <span class="nav-icon">📝</span>
+        <svg class="ic nav-ic"><use href="#ic-note"></use></svg>
         <span class="nav-label">Заметки</span>
       </button>
       <button type="button" class="nav-btn" data-target="sheet">
-        <span class="nav-icon">📜</span>
+        <svg class="ic nav-ic"><use href="#ic-user"></use></svg>
         <span class="nav-label">Лист</span>
       </button>
     </nav>
@@ -564,7 +825,10 @@
       </div>
       <div class="modal-body">
         <div class="rest-section">
-          <h3>☀️ Короткий отдых (1 час)</h3>
+          <h3 class="title-with-icon">
+            <svg class="ic ic-gold"><use href="#ic-sun"></use></svg>
+            <span>Короткий отдых (1 час)</span>
+          </h3>
           <p class="ability-desc">Восстанавливает: Второе дыхание (1/1), Всплеск действий (1/1), Очки трюков (4/4).</p>
           <div class="rest-hd-row">
             <span>Потратить кость хитов:</span>
@@ -581,7 +845,10 @@
         <div class="divider"></div>
 
         <div class="rest-section">
-          <h3>🌙 Долгий отдых (8 часов)</h3>
+          <h3 class="title-with-icon">
+            <svg class="ic ic-echo"><use href="#ic-moon"></use></svg>
+            <span>Долгий отдых (8 часов)</span>
+          </h3>
           <p class="ability-desc">Восстанавливает: все хиты, половину костей хитов (3 шт.), −1 истощение, спасброски от смерти, Второе дыхание, Всплеск действий, Набор трюков, Высвобождение инкарнации (2/2), «Шансы» (1/1).</p>
           <label class="checkbox-row">
             <input type="checkbox" id="chkLongRestDawn" checked />
@@ -593,9 +860,68 @@
         <div class="divider"></div>
 
         <div class="rest-section">
-          <h3>🌅 Только рассвет</h3>
+          <h3 class="title-with-icon">
+            <svg class="ic ic-gold"><use href="#ic-sun"></use></svg>
+            <span>Только рассвет</span>
+          </h3>
           <p class="ability-desc">Восстанавливает заряды Колоды шулера («Разбрасывание карт») и Колоды оракула («Предсказание»).</p>
           <button type="button" class="btn-action wide" id="btnConfirmDawn">Наступил рассвет</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Inventory Item Modal (#5) -->
+  <div class="modal-backdrop hidden" id="addItemModal">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2>Добавить предмет</h2>
+        <button type="button" class="btn-close" data-close-modal="addItemModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-tabs">
+          <button type="button" class="modal-tab-btn active" data-item-tab="catalog">Каталог dnd.su</button>
+          <button type="button" class="modal-tab-btn" data-item-tab="manual">Вручную</button>
+        </div>
+
+        <div id="itemTabCatalog">
+          <input type="search" id="catalogSearchInput" class="search-input note-search-full" placeholder="Поиск по названию (рус / eng)..." />
+          <div class="note-filter-row" id="catalogCatChips">
+            <button type="button" class="cond-chip active" data-cat="Все">Все</button>
+            <button type="button" class="cond-chip" data-cat="Оружие">Оружие</button>
+            <button type="button" class="cond-chip" data-cat="Доспех">Доспех</button>
+            <button type="button" class="cond-chip" data-cat="Снаряжение">Снаряжение</button>
+            <button type="button" class="cond-chip" data-cat="Инструменты">Инструменты</button>
+            <button type="button" class="cond-chip" data-cat="Зелье">Зелья</button>
+            <button type="button" class="cond-chip" data-cat="Чудесный предмет">Чудесные</button>
+            <button type="button" class="cond-chip" data-cat="__other">Кольца/Посохи/Прочее</button>
+          </div>
+          <div class="catalog-meta" id="catalogMetaText">Загрузка каталога...</div>
+          <div class="catalog-list" id="catalogResultsList"></div>
+        </div>
+
+        <div id="itemTabManual" class="hidden">
+          <div class="note-form">
+            <input type="text" id="manualItemName" class="num-input" placeholder="Название предмета" />
+            <div class="note-form-row">
+              <select id="manualItemCat" class="note-tag-select">
+                <option value="Снаряжение">Снаряжение</option>
+                <option value="Оружие">Оружие</option>
+                <option value="Доспех">Доспех</option>
+                <option value="Инструменты">Инструменты</option>
+                <option value="Зелье">Зелье</option>
+                <option value="Чудесный предмет">Чудесный предмет</option>
+                <option value="Трофей / Прочее">Трофей / Прочее</option>
+              </select>
+              <input type="number" id="manualItemQty" class="num-input" style="width:92px;" min="1" value="1" placeholder="Кол-во" />
+            </div>
+            <input type="text" id="manualItemSub" class="num-input" placeholder="Свойства / заметка (необязательно)" />
+            <label class="checkbox-row">
+              <input type="checkbox" id="manualItemAttuned" />
+              <span>Требует настройки (занимает слот 1/3)</span>
+            </label>
+            <button type="button" class="btn-action gold wide" id="btnAddManualItem">Добавить в инвентарь</button>
+          </div>
         </div>
       </div>
     </div>
