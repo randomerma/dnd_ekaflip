@@ -394,6 +394,26 @@
 
       <!-- TAB 3: ЗАМЕТКИ -->
       <section class="tab-panel" id="tab-notes" data-tab="notes">
+        <article class="card">
+          <details class="accordion" id="ghSyncAccordion">
+            <summary class="gh-summary-row">
+              <span>☁️ Хранилище GitHub (ветка attachments)</span>
+              <span class="gh-sync-status" id="ghSyncStatus">Только чтение</span>
+            </summary>
+            <div class="gh-sync-box">
+              <p class="card-sub">
+                Токен хранится только в вашем Telegram CloudStorage / localStorage и никогда не попадает в репозиторий. Файлы до 20 МБ загружаются в ветку <code>attachments</code> и доступны со всех устройств.
+              </p>
+              <input type="password" id="ghTokenInput" class="num-input" autocomplete="off" placeholder="GitHub token (github_pat_... / ghp_...)" />
+              <div class="gh-sync-actions">
+                <button type="button" class="btn-chip gold" id="btnSaveGhToken">Сохранить и проверить</button>
+                <button type="button" class="btn-chip" id="btnPullGhNotes">Обновить с GitHub</button>
+                <button type="button" class="btn-ghost-sm" id="btnClearGhToken">Удалить токен</button>
+              </div>
+            </div>
+          </details>
+        </article>
+
         <article class="card note-editor-card">
           <div class="card-header-compact">
             <span class="card-title" id="noteFormTitle">📝 Новая заметка</span>

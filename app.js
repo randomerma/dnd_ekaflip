@@ -3,6 +3,11 @@
 
   const DATA = window.CHARACTER_DATA;
   const STORAGE_KEY = 'ecaflip_echo_knight_state_v1';
+  const GH_TOKEN_KEY = 'ecaflip_gh_token_v1';
+  const GH_OWNER = 'randomerma';
+  const GH_REPO = 'dnd_ekaflip';
+  const GH_BRANCH = 'attachments';
+  const MAX_GH_FILE_BYTES = 20 * 1024 * 1024;
   const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
 
   function createDefaultState() {
@@ -52,6 +57,10 @@
   let noteFilterTag = 'Все';
   let cachedFilesMap = new Map();
   let activeObjectUrls = [];
+  let ghToken = '';
+  let ghStatusState = 'readonly'; // 'readonly' | 'ok' | 'busy' | 'err'
+  let ghStatusLabel = 'Только чтение';
+  let isSavingNote = false;
 
   const $ = (id) => document.getElementById(id);
 
@@ -80,6 +89,222 @@
     const min = String(d.getMinutes()).padStart(2, '0');
     return `${dd}.${mm} ${hh}:${min}`;
   }
+
+  function bytesToBase64(bytes) {
+    const CHUNK = 0x8000;
+    const parts = [];
+    for (let i = 0; i < bytes.length; i += CHUNK) {
+      parts.push(String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK)));
+    }
+    return btoa(parts.join(''));
+  }
+
+  function utf8ToBase64(str) {
+    return bytesToBase64(new TextEncoder().encode(str));
+  }
+
+  function base64ToUtf8(b64) {
+    const clean = String(b64 || '').replace(/\s+/g, '');
+    const bin = atob(clean);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return new TextDecoder('utf-8').decode(bytes);
+  }
+
+  function encodeRepoPath(repoPath) {
+    return String(repoPath || '').split('/').map((seg) => encodeURIComponent(seg)).join('/');
+  }
+
+  function sanitizeFileName(name) {
+    return String(name || 'file').replace(/[/\\?#%:*|"<> \t\r\n]+/g, '_');
+  }
+
+  function setGhStatus(statusKind, text) {
+    ghStatusState = statusKind;
+    ghStatusLabel = text;
+    const badge = $('ghSyncStatus');
+    if (!badge) return;
+    badge.textContent = text;
+    badge.className = 'gh-sync-status' + (statusKind !== 'readonly' ? ` ${statusKind}` : '');
+  }
+
+  function loadGhToken() {
+    try {
+      const localTok = localStorage.getItem(GH_TOKEN_KEY);
+      if (localTok) {
+        ghToken = localTok.trim();
+        if ($('ghTokenInput')) $('ghTokenInput').value = ghToken;
+        setGhStatus('ok', 'Подключено');
+      }
+    } catch {}
+
+    if (tg && tg.CloudStorage) {
+      try {
+        tg.CloudStorage.getItem(GH_TOKEN_KEY, (err, val) => {
+          if (!err && val && val.trim() && val.trim() !== ghToken) {
+            ghToken = val.trim();
+            try { localStorage.setItem(GH_TOKEN_KEY, ghToken); } catch {}
+            if ($('ghTokenInput')) $('ghTokenInput').value = ghToken;
+            setGhStatus('ok', 'Подключено');
+            renderNotes();
+          }
+        });
+      } catch {}
+    }
+  }
+
+  function saveGhTokenValue(token) {
+    ghToken = String(token || '').trim();
+    try {
+      if (ghToken) localStorage.setItem(GH_TOKEN_KEY, ghToken);
+      else localStorage.removeItem(GH_TOKEN_KEY);
+    } catch {}
+
+    if (tg && tg.CloudStorage) {
+      try {
+        if (ghToken) tg.CloudStorage.setItem(GH_TOKEN_KEY, ghToken, () => {});
+        else tg.CloudStorage.removeItem(GH_TOKEN_KEY, () => {});
+      } catch {}
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // GitHub Branch Storage (branch: attachments)
+  // -------------------------------------------------------------------------
+  const GitHubStorage = (function () {
+    const API_BASE = `https://api.github.com/repos/${GH_OWNER}/${GH_REPO}`;
+
+    function apiHeaders(withToken, hasBody) {
+      const h = { Accept: 'application/vnd.github+json' };
+      if (hasBody) h['Content-Type'] = 'application/json';
+      if (withToken && ghToken) h.Authorization = `Bearer ${ghToken}`;
+      return h;
+    }
+
+    function rawUrl(repoPath) {
+      return `https://raw.githubusercontent.com/${GH_OWNER}/${GH_REPO}/${GH_BRANCH}/${encodeRepoPath(repoPath)}`;
+    }
+
+    async function verifyToken(tokenToCheck) {
+      const res = await fetch(`${API_BASE}/branches/${GH_BRANCH}`, {
+        headers: {
+          Accept: 'application/vnd.github+json',
+          Authorization: `Bearer ${tokenToCheck}`,
+        },
+        cache: 'no-store',
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    }
+
+    async function getContent(repoPath) {
+      const res = await fetch(
+        `${API_BASE}/contents/${encodeRepoPath(repoPath)}?ref=${GH_BRANCH}&_=${Date.now()}`,
+        {
+          headers: apiHeaders(Boolean(ghToken), false),
+          cache: 'no-store',
+        }
+      );
+      if (res.status === 404) return null;
+      if (!res.ok) throw new Error(`GitHub GET ${res.status}`);
+      return res.json();
+    }
+
+    async function putContent(repoPath, base64Content, message, existingSha) {
+      if (!ghToken) throw new Error('Токен GitHub не задан');
+      let sha = existingSha || null;
+      if (!sha) {
+        const cur = await getContent(repoPath);
+        if (cur && cur.sha) sha = cur.sha;
+      }
+      const body = { message, content: base64Content, branch: GH_BRANCH };
+      if (sha) body.sha = sha;
+
+      const res = await fetch(`${API_BASE}/contents/${encodeRepoPath(repoPath)}`, {
+        method: 'PUT',
+        headers: apiHeaders(true, true),
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.message || `GitHub PUT ${res.status}`);
+      }
+      return res.json();
+    }
+
+    async function deleteContent(repoPath, message) {
+      if (!ghToken || !repoPath) return;
+      const cur = await getContent(repoPath);
+      if (!cur || !cur.sha) return;
+      const res = await fetch(`${API_BASE}/contents/${encodeRepoPath(repoPath)}`, {
+        method: 'DELETE',
+        headers: apiHeaders(true, true),
+        body: JSON.stringify({ message, sha: cur.sha, branch: GH_BRANCH }),
+      });
+      if (!res.ok && res.status !== 404) {
+        throw new Error(`GitHub DELETE ${res.status}`);
+      }
+    }
+
+    async function uploadFile(fileRecord) {
+      if (!fileRecord || !fileRecord.blob) throw new Error('Нет данных файла');
+      if (fileRecord.size > MAX_GH_FILE_BYTES) {
+        throw new Error(`Файл ${fileRecord.name} больше 20 МБ`);
+      }
+      const buf = await fileRecord.blob.arrayBuffer();
+      const b64 = bytesToBase64(new Uint8Array(buf));
+      const repoPath = `files/${fileRecord.id}_${sanitizeFileName(fileRecord.name)}`;
+      const res = await putContent(repoPath, b64, `Upload attachment ${fileRecord.name}`);
+      return {
+        remotePath: repoPath,
+        remoteSha: res.content && res.content.sha ? res.content.sha : null,
+        remoteUrl: rawUrl(repoPath),
+      };
+    }
+
+    async function pullNotesIndex() {
+      const data = await getContent('notes.json');
+      if (!data || !data.content) return null;
+      const jsonStr = base64ToUtf8(data.content);
+      return { sha: data.sha, payload: JSON.parse(jsonStr) };
+    }
+
+    async function pushNotesIndex(notesList) {
+      if (!ghToken) return null;
+      const cleanNotes = (notesList || []).map((n) => ({
+        id: n.id,
+        title: n.title,
+        body: n.body,
+        tag: n.tag,
+        createdAt: n.createdAt,
+        updatedAt: n.updatedAt,
+        files: getNoteFiles(n).map((f) => ({
+          id: f.id,
+          name: f.name,
+          type: f.type,
+          size: f.size,
+          remotePath: f.remotePath || null,
+          remoteSha: f.remoteSha || null,
+          remoteUrl: f.remoteUrl || null,
+        })),
+      }));
+      const payload = JSON.stringify({ updatedAt: Date.now(), notes: cleanNotes }, null, 2);
+      return putContent('notes.json', utf8ToBase64(payload), 'Sync notes index');
+    }
+
+    return {
+      rawUrl,
+      verifyToken,
+      getContent,
+      putContent,
+      deleteContent,
+      uploadFile,
+      pullNotesIndex,
+      pushNotesIndex,
+    };
+  })();
 
   // -------------------------------------------------------------------------
   // IndexedDB Storage for Note File Attachments
@@ -510,7 +735,71 @@
     renderPendingFiles();
   }
 
+  function getNoteFiles(note) {
+    if (!note) return [];
+    if (Array.isArray(note.files) && note.files.length > 0) return note.files;
+    if (Array.isArray(note.fileIds) && note.fileIds.length > 0) {
+      return note.fileIds.map((fid) => {
+        const rec = cachedFilesMap.get(fid);
+        return {
+          id: fid,
+          name: rec ? rec.name : 'Файл',
+          type: rec ? rec.type : 'application/octet-stream',
+          size: rec ? rec.size : 0,
+          remotePath: null,
+          remoteSha: null,
+          remoteUrl: null,
+        };
+      });
+    }
+    return [];
+  }
+
+  async function syncNotesFromGitHub(isManual) {
+    try {
+      if (isManual) setGhStatus('busy', 'Загрузка...');
+      const res = await GitHubStorage.pullNotesIndex();
+      if (res && res.payload && Array.isArray(res.payload.notes)) {
+        const remoteNotes = res.payload.notes;
+        const localById = new Map((state.notes || []).map((n) => [n.id, n]));
+        const merged = [];
+        const seenIds = new Set();
+
+        for (const rn of remoteNotes) {
+          seenIds.add(rn.id);
+          const ln = localById.get(rn.id);
+          if (ln && (ln.updatedAt || 0) > (rn.updatedAt || 0)) {
+            merged.push(ln);
+          } else {
+            merged.push({
+              ...rn,
+              files: Array.isArray(rn.files) ? rn.files : [],
+            });
+          }
+        }
+        for (const ln of state.notes || []) {
+          if (!seenIds.has(ln.id)) merged.push(ln);
+        }
+
+        merged.sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
+        state.notes = merged;
+        persistState();
+        renderNotes();
+      }
+      setGhStatus(ghToken ? 'ok' : 'readonly', ghToken ? 'Подключено' : 'Только чтение');
+      if (isManual) {
+        showRollToast('Синхронизировано', 'Заметки обновлены с GitHub (ветка attachments)', 'OK', 'crit');
+      }
+    } catch (err) {
+      setGhStatus('err', 'Ошибка сети');
+      if (isManual) {
+        showRollToast('Ошибка GitHub', err.message || 'Не удалось загрузить заметки', 'ERR', 'fumble');
+      }
+    }
+  }
+
   async function saveCurrentNote() {
+    if (isSavingNote) return;
     const rawTitle = ($('noteTitleInput').value || '').trim();
     const rawBody = ($('noteBodyInput').value || '').trim();
     const tag = $('noteTagSelect').value || 'Общее';
@@ -521,103 +810,180 @@
       return;
     }
 
-    const now = Date.now();
-    let note;
-    if (editingNoteId) {
-      note = state.notes.find((n) => n.id === editingNoteId);
-      if (!note) {
-        resetNoteForm();
-        return;
-      }
-      note.title = rawTitle || (pendingFiles[0] ? pendingFiles[0].name : note.title || 'Без названия');
-      note.body = rawBody;
-      note.tag = tag;
-      note.updatedAt = now;
-      if (!Array.isArray(note.fileIds)) note.fileIds = [];
-    } else {
-      const autoTitle = rawTitle || (pendingFiles[0] ? pendingFiles[0].name : 'Заметка');
-      note = {
-        id: `note_${now}_${Math.random().toString(36).slice(2, 7)}`,
-        title: autoTitle,
-        body: rawBody,
-        tag,
-        createdAt: now,
-        updatedAt: now,
-        fileIds: [],
-      };
-      state.notes.unshift(note);
-    }
+    isSavingNote = true;
+    const saveBtn = $('btnSaveNote');
+    saveBtn.disabled = true;
+    saveBtn.textContent = ghToken && pendingFiles.length ? 'Загрузка на GitHub...' : 'Сохранение...';
 
-    for (const file of pendingFiles) {
-      const fileId = `file_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-      const record = {
-        id: fileId,
-        noteId: note.id,
-        name: file.name,
-        type: file.type || 'application/octet-stream',
-        size: file.size || 0,
-        createdAt: Date.now(),
-        blob: file,
-      };
-      try {
+    try {
+      const now = Date.now();
+      let note;
+      if (editingNoteId) {
+        note = state.notes.find((n) => n.id === editingNoteId);
+        if (!note) {
+          resetNoteForm();
+          return;
+        }
+        note.title = rawTitle || (pendingFiles[0] ? pendingFiles[0].name : note.title || 'Без названия');
+        note.body = rawBody;
+        note.tag = tag;
+        note.updatedAt = now;
+        note.files = getNoteFiles(note);
+      } else {
+        const autoTitle = rawTitle || (pendingFiles[0] ? pendingFiles[0].name : 'Заметка');
+        note = {
+          id: `note_${now}_${Math.random().toString(36).slice(2, 7)}`,
+          title: autoTitle,
+          body: rawBody,
+          tag,
+          createdAt: now,
+          updatedAt: now,
+          files: [],
+        };
+        state.notes.unshift(note);
+      }
+
+      for (let i = 0; i < pendingFiles.length; i += 1) {
+        const file = pendingFiles[i];
+        const fileId = `file_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        const record = {
+          id: fileId,
+          noteId: note.id,
+          name: file.name,
+          type: file.type || 'application/octet-stream',
+          size: file.size || 0,
+          createdAt: Date.now(),
+          blob: file,
+        };
+
         await NotesFileDB.putFile(record);
         cachedFilesMap.set(fileId, record);
-        note.fileIds.push(fileId);
-      } catch {
-        showRollToast('Ошибка файла', `Не удалось сохранить ${file.name}`, 'ERR', 'fumble');
+
+        const meta = {
+          id: fileId,
+          name: record.name,
+          type: record.type,
+          size: record.size,
+          remotePath: null,
+          remoteSha: null,
+          remoteUrl: null,
+        };
+
+        if (ghToken) {
+          saveBtn.textContent = `Загрузка ${i + 1}/${pendingFiles.length}...`;
+          setGhStatus('busy', 'Загрузка...');
+          try {
+            const uploaded = await GitHubStorage.uploadFile(record);
+            meta.remotePath = uploaded.remotePath;
+            meta.remoteSha = uploaded.remoteSha;
+            meta.remoteUrl = uploaded.remoteUrl;
+          } catch (err) {
+            setGhStatus('err', 'Ошибка выгрузки');
+            showRollToast('Файл сохранён только локально', err.message, 'WARN', 'fumble');
+          }
+        }
+        note.files.push(meta);
       }
+
+      if (ghToken) {
+        setGhStatus('busy', 'Синхронизация...');
+        try {
+          await GitHubStorage.pushNotesIndex(state.notes);
+          setGhStatus('ok', 'Подключено');
+        } catch (err) {
+          setGhStatus('err', 'Ошибка sync');
+          showRollToast('Локально сохранено, но GitHub error', err.message, 'WARN', 'fumble');
+        }
+      }
+
+      const actionWord = editingNoteId ? 'Обновлена' : 'Создана';
+      resetNoteForm();
+      haptic('notify', 'success');
+      commit(`${actionWord} заметка: ${note.title}`);
+    } finally {
+      isSavingNote = false;
+      saveBtn.disabled = false;
+      if (!editingNoteId) saveBtn.textContent = 'Сохранить заметку';
+    }
+  }
+
+  async function downloadStoredFile(fileMeta) {
+    if (!fileMeta) return;
+    const localRec = cachedFilesMap.get(fileMeta.id);
+    if (localRec && localRec.blob) {
+      const url = URL.createObjectURL(localRec.blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileMeta.name || 'attachment';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      return;
     }
 
-    const actionWord = editingNoteId ? 'Обновлена' : 'Создана';
-    resetNoteForm();
-    haptic('notify', 'success');
-    commit(`${actionWord} заметка: ${note.title}`);
+    if (fileMeta.remoteUrl) {
+      try {
+        const res = await fetch(fileMeta.remoteUrl);
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileMeta.name || 'attachment';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+      } catch {
+        window.open(fileMeta.remoteUrl, '_blank', 'noopener');
+      }
+    }
   }
 
-  function downloadStoredFile(fileRecord) {
-    if (!fileRecord || !fileRecord.blob) return;
-    const url = URL.createObjectURL(fileRecord.blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fileRecord.name || 'attachment';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
-  }
-
-  async function openStoredFilePreview(fileRecord) {
-    if (!fileRecord || !fileRecord.blob) return;
-    const mime = (fileRecord.type || '').toLowerCase();
-    const name = fileRecord.name || 'Файл';
+  async function openStoredFilePreview(fileMeta) {
+    if (!fileMeta) return;
+    const localRec = cachedFilesMap.get(fileMeta.id);
+    const mime = (fileMeta.type || '').toLowerCase();
+    const name = fileMeta.name || 'Файл';
 
     if (mime.startsWith('image/')) {
-      const url = URL.createObjectURL(fileRecord.blob);
+      const srcUrl = localRec && localRec.blob ? URL.createObjectURL(localRec.blob) : fileMeta.remoteUrl;
+      if (!srcUrl) return;
       openDialog(
         escapeHtml(name),
-        `<img src="${url}" alt="${escapeHtml(name)}" class="preview-img-full" />
-         <button type="button" class="btn-action gold wide" id="btnModalDownloadFile">Скачать (${formatBytes(fileRecord.size)})</button>`
+        `<img src="${srcUrl}" alt="${escapeHtml(name)}" class="preview-img-full" />
+         <button type="button" class="btn-action gold wide" id="btnModalDownloadFile">Скачать (${formatBytes(fileMeta.size)})</button>`
       );
-      $('btnModalDownloadFile').addEventListener('click', () => downloadStoredFile(fileRecord));
+      $('btnModalDownloadFile').addEventListener('click', () => downloadStoredFile(fileMeta));
       return;
     }
 
     const isTextLike = mime.startsWith('text/') || /\.(txt|md|json|csv|log)$/i.test(name);
-    if (isTextLike && fileRecord.size <= 512 * 1024) {
-      const text = await fileRecord.blob.text();
+    if (isTextLike && fileMeta.size <= 512 * 1024) {
+      let text = '';
+      if (localRec && localRec.blob) {
+        text = await localRec.blob.text();
+      } else if (fileMeta.remoteUrl) {
+        const res = await fetch(fileMeta.remoteUrl);
+        text = await res.text();
+      }
       openDialog(
         escapeHtml(name),
         `<pre class="preview-text-pre">${escapeHtml(text)}</pre>
-         <button type="button" class="btn-action gold wide" id="btnModalDownloadFile">Скачать (${formatBytes(fileRecord.size)})</button>`
+         <button type="button" class="btn-action gold wide" id="btnModalDownloadFile">Скачать (${formatBytes(fileMeta.size)})</button>`
       );
-      $('btnModalDownloadFile').addEventListener('click', () => downloadStoredFile(fileRecord));
+      $('btnModalDownloadFile').addEventListener('click', () => downloadStoredFile(fileMeta));
       return;
     }
 
-    const url = URL.createObjectURL(fileRecord.blob);
-    const opened = window.open(url, '_blank', 'noopener');
-    if (!opened) downloadStoredFile(fileRecord);
-    setTimeout(() => URL.revokeObjectURL(url), 15000);
+    if (localRec && localRec.blob) {
+      const url = URL.createObjectURL(localRec.blob);
+      const opened = window.open(url, '_blank', 'noopener');
+      if (!opened) downloadStoredFile(fileMeta);
+      setTimeout(() => URL.revokeObjectURL(url), 15000);
+    } else if (fileMeta.remoteUrl) {
+      window.open(fileMeta.remoteUrl, '_blank', 'noopener');
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -905,31 +1271,38 @@
     }
     activeObjectUrls = [];
 
+    const badge = $('ghSyncStatus');
+    if (badge) {
+      badge.textContent = ghStatusLabel;
+      badge.className = 'gh-sync-status' + (ghStatusState !== 'readonly' ? ` ${ghStatusState}` : '');
+    }
+
     let totalFiles = 0;
     let totalBytes = 0;
-    for (const f of cachedFilesMap.values()) {
-      totalFiles += 1;
-      totalBytes += Number(f.size) || 0;
+    for (const note of state.notes || []) {
+      for (const f of getNoteFiles(note)) {
+        totalFiles += 1;
+        totalBytes += Number(f.size) || 0;
+      }
     }
     $('notesStorageInfo').textContent = totalFiles
-      ? `${totalFiles} файл. (${formatBytes(totalBytes)}) · локально`
-      : 'Файлы хранятся локально';
+      ? `${totalFiles} файл. (${formatBytes(totalBytes)})`
+      : (ghToken ? 'GitHub подключён' : 'Только локально');
 
     const q = ($('notesSearchInput').value || '').trim().toLowerCase();
     const listEl = $('notesList');
     listEl.innerHTML = '';
 
     const notes = (state.notes || []).filter((note) => {
+      const files = getNoteFiles(note);
       if (noteFilterTag === '__files') {
-        if (!note.fileIds || note.fileIds.length === 0) return false;
+        if (files.length === 0) return false;
       } else if (noteFilterTag !== 'Все' && note.tag !== noteFilterTag) {
         return false;
       }
 
       if (!q) return true;
-      const fileNames = (note.fileIds || [])
-        .map((fid) => (cachedFilesMap.get(fid)?.name || ''))
-        .join(' ');
+      const fileNames = files.map((f) => f.name || '').join(' ');
       const haystack = `${note.title} ${note.body} ${note.tag} ${fileNames}`.toLowerCase();
       return haystack.includes(q);
     });
@@ -939,7 +1312,53 @@
       return;
     }
 
+    const uploadOneToGitHub = async (note, fileMeta) => {
+      const localRec = cachedFilesMap.get(fileMeta.id);
+      if (!localRec || !localRec.blob) {
+        showRollToast('Нет локального файла', 'Файл отсутствует на этом устройстве', 'ERR', 'fumble');
+        return;
+      }
+      setGhStatus('busy', 'Загрузка...');
+      try {
+        const uploaded = await GitHubStorage.uploadFile(localRec);
+        fileMeta.remotePath = uploaded.remotePath;
+        fileMeta.remoteSha = uploaded.remoteSha;
+        fileMeta.remoteUrl = uploaded.remoteUrl;
+        note.updatedAt = Date.now();
+        await GitHubStorage.pushNotesIndex(state.notes);
+        setGhStatus('ok', 'Подключено');
+        showRollToast('Загружено на GitHub', fileMeta.name, '☁️', 'crit');
+        commit(`Загружен на GitHub: ${fileMeta.name}`);
+      } catch (err) {
+        setGhStatus('err', 'Ошибка выгрузки');
+        showRollToast('Ошибка выгрузки', err.message, 'ERR', 'fumble');
+      }
+    };
+
+    const removeOneAttachment = async (note, fileMeta) => {
+      note.files = getNoteFiles(note).filter((f) => f.id !== fileMeta.id);
+      if (Array.isArray(note.fileIds)) {
+        note.fileIds = note.fileIds.filter((id) => id !== fileMeta.id);
+      }
+      note.updatedAt = Date.now();
+      cachedFilesMap.delete(fileMeta.id);
+      await NotesFileDB.deleteFile(fileMeta.id);
+      if (ghToken && fileMeta.remotePath) {
+        setGhStatus('busy', 'Удаление...');
+        try {
+          await GitHubStorage.deleteContent(fileMeta.remotePath, `Delete ${fileMeta.name}`);
+          await GitHubStorage.pushNotesIndex(state.notes);
+          setGhStatus('ok', 'Подключено');
+        } catch (err) {
+          setGhStatus('err', 'Ошибка sync');
+          showRollToast('Ошибка удаления на GitHub', err.message, 'WARN', 'fumble');
+        }
+      }
+      commit(`Удалён файл: ${fileMeta.name}`);
+    };
+
     for (const note of notes) {
+      const files = getNoteFiles(note);
       const card = document.createElement('article');
       card.className = 'note-card';
       card.innerHTML = `
@@ -975,71 +1394,89 @@
 
       card.querySelector('[data-del-note]').addEventListener('click', async () => {
         state.notes = state.notes.filter((n) => n.id !== note.id);
-        for (const fid of note.fileIds || []) cachedFilesMap.delete(fid);
+        for (const f of files) cachedFilesMap.delete(f.id);
         await NotesFileDB.deleteFilesByNote(note.id);
+        if (ghToken) {
+          setGhStatus('busy', 'Удаление...');
+          try {
+            for (const f of files) {
+              if (f.remotePath) {
+                await GitHubStorage.deleteContent(f.remotePath, `Delete ${f.name}`);
+              }
+            }
+            await GitHubStorage.pushNotesIndex(state.notes);
+            setGhStatus('ok', 'Подключено');
+          } catch (err) {
+            setGhStatus('err', 'Ошибка sync');
+            showRollToast('Ошибка синхронизации удаления', err.message, 'WARN', 'fumble');
+          }
+        }
         if (editingNoteId === note.id) resetNoteForm();
         haptic('impact', 'light');
         commit(`Удалена заметка: ${note.title}`);
       });
 
       const filesGrid = card.querySelector('.note-files-grid');
-      for (const fid of note.fileIds || []) {
-        const rec = cachedFilesMap.get(fid);
-        if (!rec) {
+      for (const fileMeta of files) {
+        const localRec = cachedFilesMap.get(fileMeta.id);
+        const isCloud = Boolean(fileMeta.remoteUrl);
+        const canUpload = !isCloud && Boolean(ghToken) && Boolean(localRec && localRec.blob);
+        const statusBadge = isCloud
+          ? '<span class="file-badge-cloud">☁️ GitHub</span>'
+          : '<span class="file-badge-local">📱 Локально</span>';
+
+        if (!localRec && !fileMeta.remoteUrl) {
           const missing = document.createElement('div');
           missing.className = 'note-file-row';
-          missing.innerHTML = `<div class="note-file-info"><div class="note-file-name">Файл недоступен на этом устройстве</div></div>`;
+          missing.innerHTML = `<div class="note-file-info"><div class="note-file-name">${escapeHtml(fileMeta.name)} — недоступен</div></div>`;
           filesGrid.appendChild(missing);
           continue;
         }
 
-        const isImage = (rec.type || '').toLowerCase().startsWith('image/');
-        if (isImage && rec.blob) {
-          const objUrl = URL.createObjectURL(rec.blob);
-          activeObjectUrls.push(objUrl);
+        const isImage = (fileMeta.type || '').toLowerCase().startsWith('image/');
+        if (isImage) {
+          let srcUrl = fileMeta.remoteUrl || '';
+          if (localRec && localRec.blob) {
+            srcUrl = URL.createObjectURL(localRec.blob);
+            activeObjectUrls.push(srcUrl);
+          }
           const wrap = document.createElement('div');
           wrap.className = 'note-img-wrap';
           wrap.innerHTML = `
-            <img src="${objUrl}" alt="${escapeHtml(rec.name)}" class="note-file-thumb" />
+            <img src="${srcUrl}" alt="${escapeHtml(fileMeta.name)}" class="note-file-thumb" />
             <div class="note-img-bar">
-              <span class="note-file-name">${escapeHtml(rec.name)} (${formatBytes(rec.size)})</span>
+              <span class="note-file-name">${escapeHtml(fileMeta.name)} (${formatBytes(fileMeta.size)})${statusBadge}</span>
               <div class="note-file-btns">
+                ${canUpload ? '<button type="button" class="btn-ghost-sm" data-up title="Загрузить на GitHub">⬆️</button>' : ''}
                 <button type="button" class="btn-ghost-sm" data-dl>⬇️</button>
                 <button type="button" class="btn-ghost-sm" data-rm>✕</button>
               </div>
             </div>
           `;
-          wrap.querySelector('img').addEventListener('click', () => openStoredFilePreview(rec));
-          wrap.querySelector('[data-dl]').addEventListener('click', () => downloadStoredFile(rec));
-          wrap.querySelector('[data-rm]').addEventListener('click', async () => {
-            note.fileIds = (note.fileIds || []).filter((id) => id !== fid);
-            cachedFilesMap.delete(fid);
-            await NotesFileDB.deleteFile(fid);
-            commit(`Удалён файл: ${rec.name}`);
-          });
+          wrap.querySelector('img').addEventListener('click', () => openStoredFilePreview(fileMeta));
+          if (canUpload) wrap.querySelector('[data-up]').addEventListener('click', () => uploadOneToGitHub(note, fileMeta));
+          wrap.querySelector('[data-dl]').addEventListener('click', () => downloadStoredFile(fileMeta));
+          wrap.querySelector('[data-rm]').addEventListener('click', () => removeOneAttachment(note, fileMeta));
           filesGrid.appendChild(wrap);
         } else {
           const row = document.createElement('div');
           row.className = 'note-file-row';
           row.innerHTML = `
             <div class="note-file-info">
-              <div class="note-file-name">📄 ${escapeHtml(rec.name)}</div>
-              <div class="note-file-size">${formatBytes(rec.size)}</div>
+              <div class="note-file-name">📄 ${escapeHtml(fileMeta.name)}${statusBadge}</div>
+              <div class="note-file-size">${formatBytes(fileMeta.size)}</div>
             </div>
             <div class="note-file-btns">
+              ${canUpload ? '<button type="button" class="btn-ghost-sm" data-up title="Загрузить на GitHub">⬆️</button>' : ''}
               <button type="button" class="btn-ghost-sm" data-open>Открыть</button>
               <button type="button" class="btn-ghost-sm" data-dl>⬇️</button>
               <button type="button" class="btn-ghost-sm" data-rm>✕</button>
             </div>
           `;
-          row.querySelector('[data-open]').addEventListener('click', () => openStoredFilePreview(rec));
-          row.querySelector('[data-dl]').addEventListener('click', () => downloadStoredFile(rec));
-          row.querySelector('[data-rm]').addEventListener('click', async () => {
-            note.fileIds = (note.fileIds || []).filter((id) => id !== fid);
-            cachedFilesMap.delete(fid);
-            await NotesFileDB.deleteFile(fid);
-            commit(`Удалён файл: ${rec.name}`);
-          });
+          if (canUpload) row.querySelector('[data-up]').addEventListener('click', () => uploadOneToGitHub(note, fileMeta));
+          row.querySelector('[data-open]').addEventListener('click', () => openStoredFilePreview(fileMeta));
+          row.querySelector('[data-dl]').addEventListener('click', () => downloadStoredFile(fileMeta));
+          row.querySelector('[data-rm]').addEventListener('click', () => removeOneAttachment(note, fileMeta));
           filesGrid.appendChild(row);
         }
       }
@@ -1444,7 +1881,36 @@
       commit(`Счётчик повторов Предсказания: ${state.oracleRepeatCount * 25}%`);
     });
 
-    // Notes & File Attachments
+    // Notes & File Attachments + GitHub Sync
+    $('btnSaveGhToken').addEventListener('click', async () => {
+      const tok = ($('ghTokenInput').value || '').trim();
+      if (!tok) {
+        showRollToast('Пустой токен', 'Вставьте GitHub токен в поле выше', 'ERR', 'fumble');
+        return;
+      }
+      setGhStatus('busy', 'Проверка...');
+      try {
+        await GitHubStorage.verifyToken(tok);
+        saveGhTokenValue(tok);
+        setGhStatus('ok', 'Подключено');
+        haptic('notify', 'success');
+        showRollToast('GitHub подключён', 'Вложения будут сохраняться в ветку attachments', 'OK', 'crit');
+        await syncNotesFromGitHub(false);
+        renderNotes();
+      } catch (err) {
+        setGhStatus('err', 'Неверный токен');
+        showRollToast('Ошибка проверки токена', err.message, 'ERR', 'fumble');
+      }
+    });
+    $('btnPullGhNotes').addEventListener('click', () => syncNotesFromGitHub(true));
+    $('btnClearGhToken').addEventListener('click', () => {
+      $('ghTokenInput').value = '';
+      saveGhTokenValue('');
+      setGhStatus('readonly', 'Только чтение');
+      renderNotes();
+      showRollToast('Токен удалён', 'Теперь заметки работают локально / только на чтение с GitHub', 'OK');
+    });
+
     $('btnAttachFiles').addEventListener('click', () => $('noteFilesInput').click());
     $('noteFilesInput').addEventListener('change', (e) => {
       const chosen = Array.from(e.target.files || []);
@@ -1597,6 +2063,8 @@
   initTelegram();
   bindEvents();
   loadInitialState();
+  loadGhToken();
   render();
   refreshFilesCache();
+  syncNotesFromGitHub(false);
 })();
