@@ -6,11 +6,14 @@
   const COUNTERS_CLOUD_KEY = 'ecaflip_counters_v2';
   const INVENTORY_CLOUD_KEY = 'ecaflip_inventory_v2';
   const NOTES_CLOUD_KEY = 'ecaflip_notes_v2';
+  const BETS_CLOUD_KEY = 'ecaflip_bets_v2';
+  const WAKELOCK_KEY = 'ecaflip_wakelock_v1';
   const GH_TOKEN_KEY = 'ecaflip_gh_token_v1';
   const GH_OWNER = 'randomerma';
   const GH_REPO = 'dnd_ekaflip';
   const GH_BRANCH = 'attachments';
   const MAX_GH_FILE_BYTES = 20 * 1024 * 1024;
+  const TAB_ORDER = ['combat', 'abilities', 'notes', 'sheet'];
   const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
 
   function cloneDefaultInventory() {
@@ -27,6 +30,7 @@
       countersUpdatedAt: 0,
       inventoryUpdatedAt: 0,
       notesUpdatedAt: 0,
+      betsUpdatedAt: 0,
       hp: DATA.basics.baseMaxHp,
       tempHp: 0,
       maxHpMod: 0,
@@ -55,6 +59,7 @@
       inventory: cloneDefaultInventory(),
       notes: [],
       deletedNoteIds: [],
+      bets: [],
       coins: { ...DATA.basics.startingCoins },
       log: [],
     };
@@ -69,6 +74,8 @@
   let editingNoteId = null;
   let pendingFiles = [];
   let noteFilterTag = 'Все';
+  let betFilterStatus = 'all';
+  let activeNotesSubTab = 'notes';
   let cachedFilesMap = new Map();
   let activeObjectUrls = [];
   let ghToken = '';
@@ -78,6 +85,10 @@
   let dndCatalog = null;
   let dndCatalogLoading = false;
   let catalogCatFilter = 'Все';
+  let wildMagicTable = null;
+  let wildMagicLoading = false;
+  let wakeLockEnabled = false;
+  let wakeLockSentinel = null;
 
   const $ = (id) => document.getElementById(id);
 
@@ -332,8 +343,9 @@
       const backup = {
         counters: buildCountersPayload(curState),
         inventory: buildInventoryPayload(curState),
+        bets: buildBetsPayload(curState),
       };
-      return putContent('state.json', utf8ToBase64(JSON.stringify(backup, null, 2)), 'Sync character counters and inventory');
+      return putContent('state.json', utf8ToBase64(JSON.stringify(backup, null, 2)), 'Sync character counters, inventory, and bets');
     }
 
     return {
@@ -507,6 +519,7 @@
       inventory: inv,
       notes: Array.isArray(raw.notes) ? raw.notes : [],
       deletedNoteIds: Array.isArray(raw.deletedNoteIds) ? raw.deletedNoteIds : [],
+      bets: Array.isArray(raw.bets) ? raw.bets : [],
       log: Array.isArray(raw.log) ? raw.log : [],
     };
   }
@@ -551,6 +564,13 @@
     };
   }
 
+  function buildBetsPayload(src) {
+    return {
+      betsUpdatedAt: src.betsUpdatedAt || src.updatedAt || Date.now(),
+      bets: src.bets || [],
+    };
+  }
+
   function buildNotesCloudStr(src) {
     const base = {
       notesUpdatedAt: src.notesUpdatedAt || src.updatedAt || Date.now(),
@@ -577,6 +597,10 @@
       if (invStr.length <= 4096) {
         tg.CloudStorage.setItem(INVENTORY_CLOUD_KEY, invStr, () => {});
       }
+      const betsStr = JSON.stringify(buildBetsPayload(state));
+      if (betsStr.length <= 4096) {
+        tg.CloudStorage.setItem(BETS_CLOUD_KEY, betsStr, () => {});
+      }
       const notesStr = buildNotesCloudStr(state);
       if (notesStr.length <= 4096) {
         tg.CloudStorage.setItem(NOTES_CLOUD_KEY, notesStr, () => {});
@@ -590,6 +614,7 @@
     if (!domain || domain === 'counters' || domain === 'all') state.countersUpdatedAt = now;
     if (!domain || domain === 'inventory' || domain === 'all') state.inventoryUpdatedAt = now;
     if (!domain || domain === 'notes' || domain === 'all') state.notesUpdatedAt = now;
+    if (!domain || domain === 'bets' || domain === 'all') state.betsUpdatedAt = now;
 
     const serialized = JSON.stringify(state);
     try {
@@ -602,7 +627,7 @@
       cloudSaveTimer = setTimeout(flushCloudSaves, 250);
     }
 
-    if (ghToken && (!domain || domain === 'counters' || domain === 'inventory' || domain === 'all')) {
+    if (ghToken && (!domain || domain === 'counters' || domain === 'inventory' || domain === 'bets' || domain === 'all')) {
       clearTimeout(ghStateSaveTimer);
       ghStateSaveTimer = setTimeout(() => {
         GitHubStorage.pushStateBackup(state).catch(() => {});
@@ -639,7 +664,7 @@
     if (tg && tg.CloudStorage) {
       try {
         tg.CloudStorage.getItems(
-          [COUNTERS_CLOUD_KEY, INVENTORY_CLOUD_KEY, NOTES_CLOUD_KEY, STORAGE_KEY],
+          [COUNTERS_CLOUD_KEY, INVENTORY_CLOUD_KEY, NOTES_CLOUD_KEY, BETS_CLOUD_KEY, STORAGE_KEY],
           (err, values) => {
             if (err || !values) return;
             let changed = false;
@@ -669,6 +694,16 @@
                 const inv = JSON.parse(values[INVENTORY_CLOUD_KEY]);
                 if ((inv.inventoryUpdatedAt || 0) > (state.inventoryUpdatedAt || state.updatedAt || 0)) {
                   state = mergeLoadedState({ ...state, inventory: inv.inventory, inventoryUpdatedAt: inv.inventoryUpdatedAt });
+                  changed = true;
+                }
+              } catch {}
+            }
+
+            if (values[BETS_CLOUD_KEY]) {
+              try {
+                const bt = JSON.parse(values[BETS_CLOUD_KEY]);
+                if ((bt.betsUpdatedAt || 0) > (state.betsUpdatedAt || state.updatedAt || 0)) {
+                  state = mergeLoadedState({ ...state, bets: bt.bets, betsUpdatedAt: bt.betsUpdatedAt });
                   changed = true;
                 }
               } catch {}
@@ -959,7 +994,7 @@
         }
         return;
       }
-      const { counters, inventory } = res.payload;
+      const { counters, inventory, bets } = res.payload;
       let changed = false;
       if (counters && (counters.countersUpdatedAt || 0) > (state.countersUpdatedAt || 0)) {
         state = mergeLoadedState({ ...state, ...counters });
@@ -967,6 +1002,10 @@
       }
       if (inventory && (inventory.inventoryUpdatedAt || 0) > (state.inventoryUpdatedAt || 0)) {
         state = mergeLoadedState({ ...state, inventory: inventory.inventory, inventoryUpdatedAt: inventory.inventoryUpdatedAt });
+        changed = true;
+      }
+      if (bets && (bets.betsUpdatedAt || 0) > (state.betsUpdatedAt || 0)) {
+        state = mergeLoadedState({ ...state, bets: bets.bets, betsUpdatedAt: bets.betsUpdatedAt });
         changed = true;
       }
       if (changed) {
@@ -1425,7 +1464,18 @@
     const oddsBox = $('oddsLastResult');
     if (state.lastOddsRoll) {
       oddsBox.classList.remove('hidden');
-      oddsBox.innerHTML = `<strong>${state.lastOddsRoll.roll}. ${state.lastOddsRoll.name}</strong><div class="card-sub">${state.lastOddsRoll.desc}</div>`;
+      const isWild = state.lastOddsRoll.roll === 1;
+      oddsBox.innerHTML = `
+        <strong>${state.lastOddsRoll.roll}. ${state.lastOddsRoll.name}</strong>
+        <div class="card-sub">${state.lastOddsRoll.desc}</div>
+        ${isWild ? '<button type="button" class="btn-chip echo" id="btnOddsRollWildMagic" style="margin-top:8px;">Бросить Дикую магию (к100)</button>' : ''}
+      `;
+      if (isWild) {
+        $('btnOddsRollWildMagic').addEventListener('click', () => {
+          openModal('wildMagicModal');
+          rollWildMagic(null);
+        });
+      }
     } else {
       oddsBox.classList.add('hidden');
     }
@@ -1838,11 +1888,122 @@
     `;
   }
 
+  function renderBets() {
+    const bets = state.bets || [];
+    const openCount = bets.filter((b) => b.status === 'open').length;
+    const debtCount = bets.filter((b) => b.status === 'debt').length;
+    const wonCount = bets.filter((b) => b.status === 'won').length;
+    const lostCount = bets.filter((b) => b.status === 'lost').length;
+
+    const badge = $('activeBetsCount');
+    if (badge) badge.textContent = String(openCount + debtCount);
+
+    const statsBar = $('betsStatsBar');
+    if (statsBar) {
+      statsBar.innerHTML = `
+        <div class="bet-stat-box"><span>В игре</span><strong style="color:var(--gold)">${openCount}</strong></div>
+        <div class="bet-stat-box"><span>Долг</span><strong style="color:var(--echo)">${debtCount}</strong></div>
+        <div class="bet-stat-box"><span>Побед</span><strong style="color:var(--heal)">${wonCount}</strong></div>
+        <div class="bet-stat-box"><span>Проигр.</span><strong style="color:var(--crimson)">${lostCount}</strong></div>
+      `;
+    }
+
+    const listEl = $('betsList');
+    if (!listEl) return;
+    listEl.innerHTML = '';
+
+    const filtered = bets.filter((b) => betFilterStatus === 'all' || b.status === betFilterStatus);
+    if (!filtered.length) {
+      listEl.innerHTML = '<div class="card"><div class="card-sub">Ставок пока нет. Заключите пари с сопартийцем или НПС выше!</div></div>';
+      return;
+    }
+
+    const statusLabels = { open: 'В игре', debt: 'Долг', won: 'Выиграл', lost: 'Проиграл' };
+
+    for (const bet of filtered) {
+      const card = document.createElement('article');
+      card.className = `bet-card status-${bet.status || 'open'}`;
+      const goldText = bet.gold > 0 ? `${bet.gold} зм` : '';
+      const stakeLine = [goldText, bet.stake].filter(Boolean).join(' · ');
+
+      card.innerHTML = `
+        <div class="note-card-head">
+          <div>
+            <div class="note-card-title">${escapeHtml(bet.opponent)}</div>
+            <div class="note-card-meta">
+              <span class="bet-status-pill">${statusLabels[bet.status] || 'В игре'}</span>
+              <span>${formatDateTime(bet.createdAt)}</span>
+            </div>
+          </div>
+          <button type="button" class="btn-icon-sm" data-del-bet title="Удалить пари">${svgIcon('trash', 'ic-sm ic-danger')}</button>
+        </div>
+        <div class="note-body-text">${escapeHtml(bet.desc)}</div>
+        ${stakeLine ? `<div class="card-sub">Ставка: <strong style="color:var(--gold)">${escapeHtml(stakeLine)}</strong>${bet.goldSettled ? ' (в кошельке учтено)' : ''}</div>` : ''}
+        <div class="bet-actions"></div>
+      `;
+
+      const actionsEl = card.querySelector('.bet-actions');
+      const addActionBtn = (label, cls, onClick) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `btn-ghost-sm ${cls || ''}`;
+        btn.textContent = label;
+        btn.addEventListener('click', onClick);
+        actionsEl.appendChild(btn);
+      };
+
+      if (bet.status === 'open' || bet.status === 'debt') {
+        addActionBtn('Выиграл', 'heal-text', () => {
+          bet.status = 'won';
+          if (bet.gold > 0 && !bet.goldSettled) {
+            state.coins.zm = (Number(state.coins.zm) || 0) + bet.gold;
+            bet.goldSettled = true;
+            commit(`Пари выиграно (${bet.opponent}): +${bet.gold} зм`, 'all');
+          } else {
+            commit(`Пари выиграно: ${bet.opponent}`, 'bets');
+          }
+          haptic('notify', 'success');
+        });
+        addActionBtn('Проиграл', 'danger-text', () => {
+          bet.status = 'lost';
+          if (bet.gold > 0 && !bet.goldSettled && (Number(state.coins.zm) || 0) >= bet.gold) {
+            state.coins.zm = (Number(state.coins.zm) || 0) - bet.gold;
+            bet.goldSettled = true;
+            commit(`Пари проиграно (${bet.opponent}): −${bet.gold} зм`, 'all');
+          } else {
+            commit(`Пари проиграно: ${bet.opponent}`, 'bets');
+          }
+          haptic('notify', 'warning');
+        });
+      }
+      if (bet.status === 'open') {
+        addActionBtn('В долг', '', () => {
+          bet.status = 'debt';
+          commit(`Пари переведено в долг: ${bet.opponent}`, 'bets');
+        });
+      } else {
+        addActionBtn('Вернуть в игру', '', () => {
+          bet.status = 'open';
+          commit(`Пари снова в игре: ${bet.opponent}`, 'bets');
+        });
+      }
+
+      card.querySelector('[data-del-bet]').addEventListener('click', () => {
+        state.bets = (state.bets || []).filter((x) => x.id !== bet.id);
+        haptic('impact', 'light');
+        commit(`Удалено пари: ${bet.opponent}`, 'bets');
+      });
+
+      listEl.appendChild(card);
+    }
+  }
+
   function render() {
     renderHeader();
     renderCombat();
     renderAbilities();
     renderNotes();
+    renderBets();
     renderSheet();
     renderLog();
   }
@@ -1867,6 +2028,135 @@
   function switchTab(target) {
     document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.target === target));
     document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.dataset.tab === target));
+  }
+
+  // Wake Lock (#13)
+  function updateWakeLockUi() {
+    const btn = $('btnWakeLock');
+    if (!btn) return;
+    btn.classList.toggle('active', wakeLockEnabled);
+    btn.title = wakeLockEnabled ? 'Экран не гаснет (вкл.)' : 'Не гасить экран (выкл.)';
+  }
+
+  async function acquireWakeLock() {
+    if (!('wakeLock' in navigator)) return false;
+    try {
+      wakeLockSentinel = await navigator.wakeLock.request('screen');
+      wakeLockSentinel.addEventListener('release', () => {
+        wakeLockSentinel = null;
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function toggleWakeLock() {
+    if (!('wakeLock' in navigator)) {
+      showRollToast('Не поддерживается', 'Этот браузер/WebView не поддерживает Wake Lock', '—', 'fumble');
+      return;
+    }
+    wakeLockEnabled = !wakeLockEnabled;
+    try { localStorage.setItem(WAKELOCK_KEY, wakeLockEnabled ? '1' : '0'); } catch {}
+
+    if (wakeLockEnabled) {
+      const ok = await acquireWakeLock();
+      if (!ok) {
+        wakeLockEnabled = false;
+        try { localStorage.setItem(WAKELOCK_KEY, '0'); } catch {}
+        showRollToast('Не удалось удержать экран', 'Операционная система отклонила Wake Lock', 'ERR', 'fumble');
+      } else {
+        showRollToast('Экран не гаснет', 'Режим активен, пока открыто приложение', 'ВКЛ', 'crit');
+        haptic('notify', 'success');
+      }
+    } else {
+      if (wakeLockSentinel) {
+        try { await wakeLockSentinel.release(); } catch {}
+        wakeLockSentinel = null;
+      }
+      showRollToast('Wake Lock выключен', 'Экран гаснет по настройкам телефона', 'ВЫКЛ');
+    }
+    updateWakeLockUi();
+  }
+
+  function initWakeLock() {
+    try {
+      wakeLockEnabled = localStorage.getItem(WAKELOCK_KEY) === '1';
+    } catch {}
+    updateWakeLockUi();
+    if (wakeLockEnabled) acquireWakeLock();
+  }
+
+  // Wild Magic 1-100 (#8)
+  function renderWildMagicTable() {
+    const listEl = $('wildMagicTable');
+    if (!listEl || !wildMagicTable) return;
+    listEl.innerHTML = wildMagicTable.map((entry) => (
+      `<div class="wm-row"><strong>${escapeHtml(entry.range)}</strong> — ${escapeHtml(entry.effect)}</div>`
+    )).join('');
+  }
+
+  async function ensureWildMagicLoaded() {
+    if (wildMagicTable) return wildMagicTable;
+    if (wildMagicLoading) return null;
+    wildMagicLoading = true;
+    try {
+      const res = await fetch('./wild-magic.json');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      wildMagicTable = await res.json();
+      renderWildMagicTable();
+      return wildMagicTable;
+    } catch {
+      showRollToast('Ошибка таблицы', 'Не удалось загрузить wild-magic.json', 'ERR', 'fumble');
+      return null;
+    } finally {
+      wildMagicLoading = false;
+    }
+  }
+
+  async function rollWildMagic(forcedVal) {
+    const table = await ensureWildMagicLoaded();
+    if (!table) return;
+    const val = forcedVal ? Math.max(1, Math.min(100, Math.floor(forcedVal))) : rollDie(100);
+    const match = table.find((e) => val >= e.min && val <= e.max);
+    const box = $('wildMagicResult');
+    if (match && box) {
+      box.classList.remove('hidden');
+      box.innerHTML = `
+        <div class="wm-result-head">к100 = ${val} (${escapeHtml(match.range)})</div>
+        <div class="active-cond-desc">${escapeHtml(match.effect)}</div>
+      `;
+    }
+    if (match) {
+      showRollToast(`Дикая магия: ${val}`, match.effect, val, 'crit');
+      haptic('notify', 'success');
+      if (!forcedVal) {
+        addLog(`Дикая магия к100 = ${val} (${match.range}): ${match.effect.slice(0, 70)}...`);
+        persistState('log');
+        renderLog();
+      }
+    }
+  }
+
+  // Combat Actions Cheat Sheet (#12)
+  function renderCombatActions() {
+    const listEl = $('actionsRefList');
+    if (!listEl) return;
+    listEl.innerHTML = (DATA.combatActions || []).map((act) => {
+      const badges = (act.tags || []).map((t) => (
+        `<span class="action-badge ${t.includes('Эхо') ? 'echo' : ''}">${escapeHtml(t)}</span>`
+      )).join('');
+      return `
+        <div class="action-ref-card">
+          <div class="action-ref-head">
+            <strong>${escapeHtml(act.name)}</strong>
+            <span class="card-hint">${escapeHtml(act.cost)}</span>
+          </div>
+          <div class="action-ref-badges">${badges}</div>
+          <div class="card-sub">${escapeHtml(act.desc)}</div>
+        </div>
+      `;
+    }).join('');
   }
 
   function addItemToInventory(itemObj) {
@@ -1970,11 +2260,13 @@
   }
 
   function bindEvents() {
-    // Flush CloudStorage immediately if user minimizes/closes Mini App
+    // Flush CloudStorage immediately if user minimizes/closes Mini App & reacquire Wake Lock
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden' && pendingCloudSave) {
         clearTimeout(cloudSaveTimer);
         flushCloudSaves();
+      } else if (document.visibilityState === 'visible' && wakeLockEnabled && !wakeLockSentinel) {
+        acquireWakeLock();
       }
     });
     window.addEventListener('pagehide', () => {
@@ -1983,6 +2275,47 @@
         flushCloudSaves();
       }
     });
+
+    // Horizontal Tab Swipe with vertical scroll & input guard (#1 / A06-5)
+    let swipeStartX = 0;
+    let swipeStartY = 0;
+    let swipeStartTime = 0;
+    let swipeValid = false;
+    const mainEl = document.querySelector('.main-content');
+    if (mainEl) {
+      mainEl.addEventListener('touchstart', (e) => {
+        if (e.touches.length !== 1) { swipeValid = false; return; }
+        const targetEl = e.target;
+        if (targetEl && targetEl.closest('input, textarea, select, .modal-backdrop')) {
+          swipeValid = false;
+          return;
+        }
+        swipeStartX = e.touches[0].clientX;
+        swipeStartY = e.touches[0].clientY;
+        swipeStartTime = Date.now();
+        swipeValid = true;
+      }, { passive: true });
+
+      mainEl.addEventListener('touchend', (e) => {
+        if (!swipeValid || e.changedTouches.length !== 1) return;
+        swipeValid = false;
+        const dx = e.changedTouches[0].clientX - swipeStartX;
+        const dy = e.changedTouches[0].clientY - swipeStartY;
+        const dt = Date.now() - swipeStartTime;
+        if (dt > 500 || Math.abs(dx) < 65 || Math.abs(dx) < Math.abs(dy) * 1.6) return;
+
+        const activeBtn = document.querySelector('.nav-btn.active');
+        const currentTab = activeBtn ? activeBtn.dataset.target : 'combat';
+        const curIdx = TAB_ORDER.indexOf(currentTab);
+        if (curIdx === -1) return;
+        const nextIdx = dx < 0 ? curIdx + 1 : curIdx - 1;
+        if (nextIdx >= 0 && nextIdx < TAB_ORDER.length) {
+          switchTab(TAB_ORDER[nextIdx]);
+          haptic('selection');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      }, { passive: true });
+    }
 
     // Bottom Navigation
     document.querySelectorAll('.nav-btn').forEach((btn) => {
@@ -2016,6 +2349,24 @@
       commit(state.echoActive ? 'Эхо проявлено (КЗ 17, 1 ХП)' : 'Эхо убрано');
     });
     $('btnOpenRest').addEventListener('click', () => openModal('restModal'));
+    $('btnWakeLock').addEventListener('click', toggleWakeLock);
+    $('btnOpenActionsSheet').addEventListener('click', () => {
+      renderCombatActions();
+      openModal('actionsModal');
+    });
+    $('btnOpenWildMagic').addEventListener('click', () => {
+      openModal('wildMagicModal');
+      ensureWildMagicLoaded();
+    });
+    $('btnRollWildMagic').addEventListener('click', () => rollWildMagic(null));
+    $('btnLookupWildMagic').addEventListener('click', () => {
+      const val = Math.floor(Number($('wildMagicManualInput').value));
+      if (!val || val < 1 || val > 100) {
+        showRollToast('Введите 1–100', 'Укажите число от 1 до 100', 'ERR', 'fumble');
+        return;
+      }
+      rollWildMagic(val);
+    });
 
     // HP Controls
     document.querySelectorAll('[data-hp-delta]').forEach((btn) => {
@@ -2381,6 +2732,57 @@
       closeModal('addItemModal');
     });
 
+    // Notes Sub-tabs & Book of Bets (#A24-2+A23-1)
+    document.querySelectorAll('[data-notes-sub]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeNotesSubTab = btn.dataset.notesSub;
+        document.querySelectorAll('[data-notes-sub]').forEach((b) => b.classList.toggle('active', b === btn));
+        $('notesSubPanel').classList.toggle('hidden', activeNotesSubTab !== 'notes');
+        $('betsSubPanel').classList.toggle('hidden', activeNotesSubTab !== 'bets');
+        haptic('selection');
+      });
+    });
+
+    $('btnAddBet').addEventListener('click', () => {
+      const opponent = ($('betOpponentInput').value || '').trim();
+      const desc = ($('betDescInput').value || '').trim();
+      const stake = ($('betStakeInput').value || '').trim();
+      const gold = Math.max(0, Math.floor(Number($('betGoldInput').value) || 0));
+
+      if (!opponent && !desc) {
+        showRollToast('Пустое пари', 'Укажите с кем или на что спорим', 'ERR', 'fumble');
+        return;
+      }
+
+      if (!Array.isArray(state.bets)) state.bets = [];
+      state.bets.unshift({
+        id: `bet_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        opponent: opponent || 'Без имени',
+        desc: desc || 'Спор без описания',
+        stake,
+        gold,
+        goldSettled: false,
+        status: 'open',
+        createdAt: Date.now(),
+      });
+
+      $('betOpponentInput').value = '';
+      $('betDescInput').value = '';
+      $('betStakeInput').value = '';
+      $('betGoldInput').value = '';
+      haptic('notify', 'success');
+      showRollToast('Пари заключено!', `${opponent || 'Спор'}${gold ? ` (${gold} зм)` : ''}`, 'НА КОН', 'crit');
+      commit(`Пари: ${opponent || 'Спор'} — ${desc}`, 'bets');
+    });
+
+    document.querySelectorAll('[data-bet-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        betFilterStatus = btn.dataset.betFilter;
+        document.querySelectorAll('[data-bet-filter]').forEach((b) => b.classList.toggle('active', b === btn));
+        renderBets();
+      });
+    });
+
     $('btnAttachFiles').addEventListener('click', () => $('noteFilesInput').click());
     $('noteFilesInput').addEventListener('change', (e) => {
       const chosen = Array.from(e.target.files || []);
@@ -2525,12 +2927,15 @@
     try {
       tg.ready();
       tg.expand();
+      if (tg.disableVerticalSwipes) tg.disableVerticalSwipes();
+      if (tg.enableClosingConfirmation) tg.enableClosingConfirmation();
       if (tg.setHeaderColor) tg.setHeaderColor('#0d0c12');
       if (tg.setBackgroundColor) tg.setBackgroundColor('#0d0c12');
     } catch {}
   }
 
   initTelegram();
+  initWakeLock();
   bindEvents();
   loadInitialState();
   loadGhToken();

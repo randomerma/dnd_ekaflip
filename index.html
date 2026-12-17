@@ -135,6 +135,15 @@
     <symbol id="ic-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
       <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>
     </symbol>
+    <symbol id="ic-book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+      <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+    </symbol>
+    <symbol id="ic-trophy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 9H4a2 2 0 0 1-2-2V5h4M18 9h2a2 2 0 0 0 2-2V5h-4"/>
+      <path d="M6 4h12v6a6 6 0 0 1-12 0V4z"/>
+      <path d="M12 16v4M8 20h8"/>
+    </symbol>
   </svg>
 
   <div class="app-shell">
@@ -160,6 +169,9 @@
           <span>Эхо</span>
         </button>
         <button type="button" class="pill pill-rest" id="btnOpenRest">Отдых</button>
+        <button type="button" class="pill pill-wake" id="btnWakeLock" title="Не гасить экран" aria-label="Не гасить экран">
+          <svg class="ic ic-sm"><use href="#ic-sun"></use></svg>
+        </button>
       </div>
     </header>
 
@@ -238,7 +250,10 @@
               <svg class="ic ic-gold"><use href="#ic-spark"></use></svg>
               <span>Заряды в бою</span>
             </span>
-            <span class="card-hint">Быстрый доступ</span>
+            <button type="button" class="btn-ghost-sm btn-with-icon" id="btnOpenActionsSheet">
+              <svg class="ic ic-sm"><use href="#ic-book"></use></svg>
+              <span>Действия боя</span>
+            </button>
           </div>
           <div class="quick-charges-grid" id="quickChargesGrid">
             <div class="charge-tile">
@@ -514,6 +529,7 @@
           <p class="ability-desc">Тяните карту (1к6). Можно перезарядить, потратив 1 кость хитов на коротком отдыхе.</p>
           <div class="odds-actions">
             <button type="button" class="btn-action gold" id="btnRollOdds">Тянуть карту (1к6)</button>
+            <button type="button" class="btn-chip" id="btnOpenWildMagic">Дикая магия к100</button>
             <button type="button" class="btn-ghost-sm" id="btnRechargeOddsHd">Перезарядить за КХ</button>
           </div>
           <div class="charlatan-die-row">
@@ -608,8 +624,21 @@
         </article>
       </section>
 
-      <!-- TAB 3: ЗАМЕТКИ -->
+      <!-- TAB 3: ЗАМЕТКИ И ПАРИ -->
       <section class="tab-panel" id="tab-notes" data-tab="notes">
+        <div class="sub-tabs">
+          <button type="button" class="sub-tab-btn active" data-notes-sub="notes">
+            <svg class="ic ic-sm"><use href="#ic-note"></use></svg>
+            <span>Заметки и файлы</span>
+          </button>
+          <button type="button" class="sub-tab-btn" data-notes-sub="bets">
+            <svg class="ic ic-sm"><use href="#ic-trophy"></use></svg>
+            <span>Книга пари</span>
+            <span class="sub-tab-badge" id="activeBetsCount">0</span>
+          </button>
+        </div>
+
+        <div id="notesSubPanel" class="sub-panel">
         <article class="card note-editor-card">
           <div class="card-header-compact">
             <span class="card-title title-with-icon" id="noteFormTitle">
@@ -668,6 +697,44 @@
         </article>
 
         <div class="notes-list" id="notesList"></div>
+        </div>
+
+        <!-- Book of Bets (#A24-2+A23-1) -->
+        <div id="betsSubPanel" class="sub-panel hidden">
+          <article class="card">
+            <div class="card-header-compact">
+              <span class="card-title title-with-icon">
+                <svg class="ic ic-gold"><use href="#ic-trophy"></use></svg>
+                <span>Держу пари!</span>
+              </span>
+              <span class="card-hint">Книга споров Экафлипа</span>
+            </div>
+            <div class="bets-stats-grid" id="betsStatsBar"></div>
+            <div class="note-form" style="margin-top:8px;">
+              <div class="note-form-row">
+                <input type="text" id="betOpponentInput" class="num-input" placeholder="С кем спор (НПС / сопартиец)" />
+                <input type="number" id="betGoldInput" class="num-input" style="width:94px;" inputmode="numeric" min="0" placeholder="ЗМ (опц.)" />
+              </div>
+              <input type="text" id="betDescInput" class="num-input" placeholder="Условие пари (на что спорим)" />
+              <div class="note-form-row">
+                <input type="text" id="betStakeInput" class="num-input" placeholder="Ставка / услуга (необязательно)" />
+                <button type="button" class="btn-action gold" id="btnAddBet">На кон!</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="note-filter-row" id="betsFilterChips">
+              <button type="button" class="cond-chip active" data-bet-filter="all">Все</button>
+              <button type="button" class="cond-chip" data-bet-filter="open">В игре</button>
+              <button type="button" class="cond-chip" data-bet-filter="debt">Долг</button>
+              <button type="button" class="cond-chip" data-bet-filter="won">Выиграл</button>
+              <button type="button" class="cond-chip" data-bet-filter="lost">Проиграл</button>
+            </div>
+          </article>
+
+          <div class="notes-list" id="betsList"></div>
+        </div>
       </section>
 
       <!-- TAB 4: ЛИСТ -->
@@ -923,6 +990,45 @@
             <button type="button" class="btn-action gold wide" id="btnAddManualItem">Добавить в инвентарь</button>
           </div>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Wild Magic Modal (#8) -->
+  <div class="modal-backdrop hidden" id="wildMagicModal">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2>Дикая магия (к100)</h2>
+        <button type="button" class="btn-close" data-close-modal="wildMagicModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="ability-desc">Таблица PHB 01–100 для карты №1 «Первый смешок» из умения «Никогда не говорите, какие у меня шансы».</p>
+        <div class="note-form">
+          <button type="button" class="btn-action gold wide" id="btnRollWildMagic">Бросить к100</button>
+          <div class="oracle-manual-row">
+            <input type="number" id="wildMagicManualInput" class="num-input" inputmode="numeric" min="1" max="100" placeholder="Число 1–100 вручную" />
+            <button type="button" class="btn-chip" id="btnLookupWildMagic">Показать</button>
+          </div>
+        </div>
+        <div class="wm-result-box hidden" id="wildMagicResult"></div>
+        <details class="accordion" style="margin-top:10px;">
+          <summary>Вся таблица (01–100)</summary>
+          <div class="wm-table-list" id="wildMagicTable"></div>
+        </details>
+      </div>
+    </div>
+  </div>
+
+  <!-- Combat Actions Cheat Sheet Modal (#12) -->
+  <div class="modal-backdrop hidden" id="actionsModal">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2>Действия боя и Трюки</h2>
+        <button type="button" class="btn-close" data-close-modal="actionsModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="ability-desc">Памятка действий 5e с подсказками под <strong>Быстроту</strong> (БД за 1 очко), <strong>Перегрузку</strong> (2 очка, нельзя два одинаковых действия за ход и со Всплеском) и <strong>Эхо</strong>.</p>
+        <div class="actions-ref-list" id="actionsRefList"></div>
       </div>
     </div>
   </div>

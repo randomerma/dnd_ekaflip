@@ -46,7 +46,7 @@ body {
   max-width: 480px;
   margin: 0 auto;
   min-height: 100vh;
-  padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom, 12px) + 18px);
+  padding-bottom: calc(var(--nav-h) + var(--tg-content-safe-area-inset-bottom, env(safe-area-inset-bottom, 12px)) + 18px);
   position: relative;
 }
 
@@ -1161,8 +1161,8 @@ button {
   transform: translateX(-50%);
   width: 100%;
   max-width: 480px;
-  height: calc(var(--nav-h) + env(safe-area-inset-bottom, 0px));
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+  height: calc(var(--nav-h) + var(--tg-content-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+  padding-bottom: var(--tg-content-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
   background: rgba(18, 16, 26, 0.96);
   backdrop-filter: blur(12px);
   border-top: 1px solid var(--border);
@@ -2176,4 +2176,186 @@ button:disabled {
   align-items: center;
   gap: 5px;
   flex-shrink: 0;
+}
+
+/* Wake Lock Pill */
+.pill-wake {
+  padding: 0 8px;
+  color: var(--text-muted);
+}
+
+.pill-wake.active {
+  background: var(--gold-dim);
+  border-color: var(--gold);
+  color: var(--gold);
+  box-shadow: 0 0 10px rgba(229, 184, 105, 0.25);
+}
+
+/* Sub-tabs inside Notes/Bets */
+.sub-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.sub-tab-btn {
+  min-height: 38px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  font-weight: 600;
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.sub-tab-btn.active {
+  background: var(--gold-dim);
+  border-color: var(--border-strong);
+  color: var(--gold);
+}
+
+.sub-tab-badge {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bg-elevated-2);
+  color: var(--text);
+}
+
+.sub-tab-btn.active .sub-tab-badge {
+  background: var(--gold);
+  color: #0d0c12;
+}
+
+.sub-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Book of Bets */
+.bets-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.bet-stat-box {
+  background: var(--bg-elevated-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 6px 4px;
+  text-align: center;
+}
+
+.bet-stat-box span {
+  display: block;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.bet-stat-box strong {
+  font-size: 15px;
+}
+
+.bet-card {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--gold);
+  border-radius: var(--radius);
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.bet-card.status-won { border-left-color: var(--heal); }
+.bet-card.status-lost { border-left-color: var(--crimson); }
+.bet-card.status-debt { border-left-color: var(--echo); }
+
+.bet-status-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--gold-dim);
+  color: var(--gold);
+}
+
+.bet-card.status-won .bet-status-pill { background: var(--heal-dim); color: #6ee7b0; }
+.bet-card.status-lost .bet-status-pill { background: var(--crimson-dim); color: #ffb3bc; }
+.bet-card.status-debt .bet-status-pill { background: var(--echo-dim); color: #e2d1ff; }
+
+.bet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Wild Magic & Combat Actions Cheat Sheet */
+.wm-result-box {
+  margin-top: 10px;
+  padding: 11px;
+  border-radius: 12px;
+  background: var(--echo-dim);
+  border: 1px solid rgba(155, 107, 255, 0.5);
+}
+
+.wm-result-head {
+  font-size: 15px;
+  font-weight: 800;
+  color: #eadfff;
+  margin-bottom: 4px;
+}
+
+.wm-table-list,
+.actions-ref-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 8px;
+}
+
+.wm-row,
+.action-ref-card {
+  background: var(--bg-elevated-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 10px;
+  font-size: 12.5px;
+}
+
+.action-ref-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.action-ref-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.action-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--gold-dim);
+  color: var(--gold);
+}
+
+.action-badge.echo {
+  background: var(--echo-dim);
+  color: #e2d1ff;
 }
