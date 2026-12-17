@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Экафлип — Рыцарь Эха 6</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sticky Top Header -->
+    <header class="top-bar">
+      <button type="button" class="avatar-btn" id="btnOpenPortrait" aria-label="Открыть портрет">
+        <img src="./portrait.jpg" alt="Экафлип" class="avatar-img" />
+      </button>
+      <div class="char-meta">
+        <div class="char-name-row">
+          <h1 class="char-name">Экафлип</h1>
+          <span class="lvl-badge">Ур. 6</span>
+        </div>
+        <div class="char-subtitle">Воин 5 · Эрудит 1 · Рыцарь Эха</div>
+      </div>
+      <div class="top-pills">
+        <button type="button" class="pill pill-ac" id="btnToggleShield" title="Переключить щит (+2 КЗ)">
+          <span class="pill-label">КЗ</span>
+          <strong id="headerAcValue">18</strong>
+        </button>
+        <button type="button" class="pill pill-echo" id="btnHeaderEcho" title="Статус Эха">
+          <span class="pill-dot"></span>
+          <span>Эхо</span>
+        </button>
+        <button type="button" class="pill pill-rest" id="btnOpenRest">Отдых</button>
+      </div>
+    </header>
+
+    <!-- Main Tab Views -->
+    <main class="main-content">
+      <!-- TAB 1: БОЙ -->
+      <section class="tab-panel active" id="tab-combat" data-tab="combat">
+        <!-- Hero Visual Banner -->
+        <button type="button" class="hero-visual-card" id="heroVisualCard" aria-label="Открыть полный портрет">
+          <img src="./portrait.jpg" alt="Экафлип — Рыцарь Эха" class="hero-visual-img" />
+          <div class="hero-visual-aura"></div>
+          <div class="hero-visual-overlay">
+            <div class="hero-visual-title">
+              <strong>Экафлип</strong>
+              <span>Шарлатан · Рыцарь Эха 6</span>
+            </div>
+            <div class="hero-visual-badges">
+              <span class="hero-badge" id="heroEchoBadge">Эхо: нет</span>
+              <span class="hero-badge" id="heroStatusBadge">54 / 54 ХП</span>
+            </div>
+          </div>
+        </button>
+
+        <!-- HP Card -->
+        <article class="card hp-card">
+          <div class="card-header">
+            <div>
+              <span class="eyebrow">Здоровье и защита</span>
+              <div class="hp-readout">
+                <span class="hp-current" id="hpCurrent">54</span>
+                <span class="hp-sep">/</span>
+                <span class="hp-max" id="hpMax">54</span>
+                <span class="hp-temp-badge hidden" id="hpTempBadge">+<span id="hpTempVal">0</span> врем.</span>
+              </div>
+            </div>
+            <div class="hp-side-stats">
+              <div class="mini-stat">
+                <span>Иниц.</span>
+                <strong id="initDisplay">+4</strong>
+              </div>
+              <div class="mini-stat">
+                <span>Скорость</span>
+                <strong>30 фт.</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="hp-bar-track">
+            <div class="hp-bar-fill" id="hpBarFill" style="width: 100%"></div>
+            <div class="hp-bar-temp" id="hpBarTemp" style="width: 0%"></div>
+          </div>
+
+          <!-- Quick HP controls -->
+          <div class="hp-controls">
+            <div class="hp-step-group">
+              <button type="button" class="btn-chip danger" data-hp-delta="-5">-5</button>
+              <button type="button" class="btn-chip danger" data-hp-delta="-1">-1</button>
+              <button type="button" class="btn-chip heal" data-hp-delta="1">+1</button>
+              <button type="button" class="btn-chip heal" data-hp-delta="5">+5</button>
+            </div>
+            <div class="hp-custom-row">
+              <input type="number" id="hpCustomInput" class="num-input" inputmode="numeric" min="1" placeholder="Кол-во" />
+              <button type="button" class="btn-action danger" id="btnApplyDamage">Урон</button>
+              <button type="button" class="btn-action heal" id="btnApplyHeal">Хил</button>
+              <button type="button" class="btn-action temp" id="btnApplyTemp">Врем.</button>
+            </div>
+          </div>
+
+          <div class="hp-footer-row">
+            <div class="max-mod-control">
+              <span>Мод. макс. хитов:</span>
+              <button type="button" class="btn-tiny" id="btnMaxModMinus">−</button>
+              <strong id="maxHpModVal">0</strong>
+              <button type="button" class="btn-tiny" id="btnMaxModPlus">+</button>
+            </div>
+            <button type="button" class="btn-ghost-sm" id="btnClearTemp">Сброс врем.</button>
+          </div>
+        </article>
+
+        <!-- Death Saves (auto-highlights when HP == 0 or manually toggled) -->
+        <article class="card death-card" id="deathSavesCard">
+          <div class="card-header-compact">
+            <div>
+              <span class="card-title">💀 Спасброски от смерти</span>
+              <span class="card-hint" id="deathFateHint"></span>
+            </div>
+            <button type="button" class="btn-ghost-sm" id="btnRollDeathSave">Бросить к20</button>
+          </div>
+          <div class="death-rows">
+            <div class="death-group">
+              <span class="death-label heal-text">Успехи</span>
+              <div class="pip-row" id="deathSuccessPips"></div>
+            </div>
+            <div class="death-group">
+              <span class="death-label danger-text">Провалы</span>
+              <div class="pip-row" id="deathFailPips"></div>
+            </div>
+          </div>
+        </article>
+
+        <!-- Echo Knight Card -->
+        <article class="card echo-card" id="echoCard">
+          <div class="card-header-compact">
+            <div>
+              <span class="card-title">👻 Проявление эха</span>
+              <div class="card-sub">КЗ 17 · 1 хит · 30 фт. · иммунитет ко всем состояниям</div>
+            </div>
+            <button type="button" class="btn-echo-toggle" id="btnToggleEcho">Призвать</button>
+          </div>
+          <div class="echo-controls">
+            <span class="echo-status-text" id="echoStatusText">Эхо не активно (Бонусное действие, до 15 фт.)</span>
+            <div class="echo-btns">
+              <button type="button" class="btn-chip echo" id="btnEchoSwap">Поменяться (15 фт.)</button>
+              <button type="button" class="btn-chip echo" id="btnEchoInfo">Правила</button>
+            </div>
+          </div>
+        </article>
+
+        <!-- Hit Dice, Inspiration, Exhaustion -->
+        <article class="card compact-grid-card">
+          <div class="resource-row">
+            <div>
+              <div class="res-title">Кости хитов</div>
+              <div class="res-sub">Воин 5к10 · Эрудит 1к8 (+2 ТЕЛ)</div>
+            </div>
+            <div class="hd-controls">
+              <button type="button" class="btn-hd" id="btnUseHd10">к10: <strong id="hd10Val">5/5</strong></button>
+              <button type="button" class="btn-hd" id="btnUseHd8">к8: <strong id="hd8Val">1/1</strong></button>
+            </div>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="resource-row">
+            <div>
+              <div class="res-title">Героическое вдохновение</div>
+              <div class="res-sub">Переброс броска</div>
+            </div>
+            <button type="button" class="btn-toggle-pill" id="btnInspiration">Нет</button>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="resource-row">
+            <div>
+              <div class="res-title">Истощение</div>
+              <div class="res-sub" id="exhaustionText">Уровень 0 / 6</div>
+            </div>
+            <div class="pip-row" id="exhaustionPips"></div>
+          </div>
+        </article>
+
+        <!-- Conditions & Active Buffs -->
+        <article class="card">
+          <div class="card-header-compact">
+            <span class="card-title">🎭 Состояния и эффекты</span>
+            <button type="button" class="btn-ghost-sm" id="btnAddCustomBuff">+ Эффект</button>
+          </div>
+          <div class="active-buffs-list" id="activeBuffsList"></div>
+          <details class="accordion">
+            <summary>Состояния D&amp;D 5e (<span id="activeCondCount">0</span>)</summary>
+            <div class="chip-grid" id="conditionsGrid"></div>
+          </details>
+        </article>
+
+        <!-- Quick Attacks -->
+        <article class="card">
+          <div class="card-header-compact">
+            <span class="card-title">⚔️ Оружие и атаки</span>
+            <span class="card-hint">2 атаки за Атаку (+1 от Эха)</span>
+          </div>
+          <div class="attack-list" id="attackList"></div>
+        </article>
+      </section>
+
+      <!-- TAB 2: УМЕНИЯ -->
+      <section class="tab-panel" id="tab-abilities" data-tab="abilities">
+        <div class="section-heading">Короткий отдых</div>
+
+        <article class="card ability-card">
+          <div class="ability-top">
+            <div>
+              <div class="ability-title">Второе дыхание</div>
+              <div class="ability-meta">Бонусное действие · Восст. 1к10+5 хитов</div>
+            </div>
+            <div class="pip-row" id="secondWindPips"></div>
+          </div>
+          <p class="ability-desc">1 раз за короткий отдых восстанавливает 1к10+5 хитов.</p>
+          <div class="ability-actions">
+            <button type="button" class="btn-action heal" id="btnUseSecondWind">Применить (1к10+5)</button>
+          </div>
+        </article>
+
+        <article class="card ability-card">
+          <div class="ability-top">
+            <div>
+              <div class="ability-title">Всплеск действий</div>
+              <div class="ability-meta">В свой ход · +1 действие</div>
+            </div>
+            <div class="pip-row" id="actionSurgePips"></div>
+          </div>
+          <p class="ability-desc">Одно дополнительное действие в свой ход. Нельзя совмещать с «Перегрузкой» в том же ходу.</p>
+          <div class="ability-actions">
+            <button type="button" class="btn-action gold" id="btnUseActionSurge">Потратить Всплеск</button>
+          </div>
+        </article>
+
+        <article class="card ability-card">
+          <div class="ability-top">
+            <div>
+              <div class="ability-title">Набор трюков (Эрудит)</div>
+              <div class="ability-meta">Сл спасбросков: 11 · Короткий/долгий отдых</div>
+            </div>
+            <div class="pip-row" id="trickPointsPips"></div>
+          </div>
+          <div class="tricks-list">
+            <div class="trick-item">
+              <div class="trick-head">
+                <strong>Быстрота</strong>
+                <span class="tag">1–2 очка</span>
+              </div>
+              <p class="ability-desc">Поиск, Помощь или Рывок бонусным действием (1 очко). Помощь союзнику в атаке на 30 фт. (1 очко; бонусным — 2 очка).</p>
+              <div class="trick-btns">
+                <button type="button" class="btn-chip" data-spend-trick="1" data-trick-name="Быстрота (1 очко)">Потратить 1</button>
+                <button type="button" class="btn-chip" data-spend-trick="2" data-trick-name="Быстрота бонусом (2 очка)">Потратить 2</button>
+              </div>
+            </div>
+            <div class="trick-item">
+              <div class="trick-head">
+                <strong>Перегрузка</strong>
+                <span class="tag">2 очка</span>
+              </div>
+              <p class="ability-desc">+1 действие (не бонусное и не реакция). Нельзя два одинаковых действия за ход (две Атаки — нельзя) и нельзя со Всплеском.</p>
+              <div class="trick-btns">
+                <button type="button" class="btn-chip" data-spend-trick="2" data-trick-name="Перегрузка (2 очка)">Потратить 2</button>
+              </div>
+            </div>
+            <div class="trick-item">
+              <div class="trick-head">
+                <strong>Превосходство</strong>
+                <span class="tag">1–3 очка</span>
+              </div>
+              <p class="ability-desc">Прибавить 1–3 к4 к атаке, урону, спасброску или проверке. Можно после броска, до результата.</p>
+              <div class="trick-btns">
+                <button type="button" class="btn-chip gold" data-superiority="1">+1к4 (1)</button>
+                <button type="button" class="btn-chip gold" data-superiority="2">+2к4 (2)</button>
+                <button type="button" class="btn-chip gold" data-superiority="3">+3к4 (3)</button>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <div class="section-heading">Долгий отдых и вид Экафлип</div>
+
+        <article class="card ability-card">
+          <div class="ability-top">
+            <div>
+              <div class="ability-title">Высвобождение инкарнации</div>
+              <div class="ability-meta">Мод. ТЕЛ (2) · При действии Атака</div>
+            </div>
+            <div class="pip-row" id="unleashPips"></div>
+          </div>
+          <p class="ability-desc">Дополнительная рукопашная атака из клетки эха при действии Атака. Восстанавливается на долгом отдыхе.</p>
+          <div class="ability-actions">
+            <button type="button" class="btn-action echo" id="btnUseUnleash">Атака из Эха (−1)</button>
+          </div>
+        </article>
+
+        <article class="card ability-card">
+          <div class="ability-top">
+            <div>
+              <div class="ability-title">Никогда не говорите, какие у меня шансы</div>
+              <div class="ability-meta">Действие (1к6) · Долгий отдых или кость хитов</div>
+            </div>
+            <div class="pip-row" id="oddsPips"></div>
+          </div>
+          <p class="ability-desc">Тяните карту (1к6). Можно перезарядить, потратив 1 кость хитов на коротком отдыхе.</p>
+          <div class="odds-actions">
+            <button type="button" class="btn-action gold" id="btnRollOdds">Тянуть карту (1к6)</button>
+            <button type="button" class="btn-ghost-sm" id="btnRechargeOddsHd">Перезарядить за КХ</button>
+          </div>
+          <div class="charlatan-die-row">
+            <span>Кость шарлатана (выбор грани к6):</span>
+            <div class="die-face-btns" id="charlatanOddsBtns"></div>
+          </div>
+          <div class="odds-result hidden" id="oddsLastResult"></div>
+          <details class="accordion">
+            <summary>Таблица 1–6: «Шансы»</summary>
+            <div class="odds-table" id="oddsTable"></div>
+          </details>
+        </article>
+
+        <article class="card ability-card">
+          <div class="ability-top">
+            <div>
+              <div class="ability-title">Монета Экафлипа</div>
+              <div class="ability-meta">Перед проверкой навыка (1к4)</div>
+            </div>
+          </div>
+          <p class="ability-desc">1–2 — преимущество на эту проверку, 3–4 — помеха на эту проверку.</p>
+          <div class="ability-actions">
+            <button type="button" class="btn-action gold" id="btnFlipCoin">Подбросить монету (1к4)</button>
+            <span class="inline-result" id="coinResultText"></span>
+          </div>
+        </article>
+
+        <div class="section-heading">Рассвет и магические предметы</div>
+
+        <article class="card ability-card">
+          <div class="ability-top">
+            <div>
+              <div class="ability-title">Разбрасывание карт</div>
+              <div class="ability-meta">Колода шулера · 3 круг, Сл 15 · 1/рассвет</div>
+            </div>
+            <div class="pip-row" id="sprayCardsPips"></div>
+          </div>
+          <p class="ability-desc">Действием конус 15 фт., спасбросок ЛОВ Сл 15. Провал: 3к10 силовым полем и ослеплён до конца вашего следующего хода; успех: половина урона.</p>
+          <div class="ability-actions">
+            <button type="button" class="btn-action echo" id="btnUseSprayCards">Применить (3к10)</button>
+          </div>
+        </article>
+
+        <article class="card ability-card">
+          <div class="ability-top">
+            <div>
+              <div class="ability-title">Колода оракула (настроена)</div>
+              <div class="ability-meta">Гадание к20 (8 ч.) + Предсказание 1/рассвет</div>
+            </div>
+            <div class="pip-row" id="oracleDivinationPips"></div>
+          </div>
+          <div class="oracle-widget">
+            <div class="oracle-portent-box">
+              <div>
+                <span class="eyebrow">Записанный к20 (реакцией в 60 фт.)</span>
+                <div class="oracle-val" id="oraclePortentVal">—</div>
+              </div>
+              <div class="oracle-portent-btns">
+                <button type="button" class="btn-chip gold" id="btnRollOracle">Бросить к20</button>
+                <button type="button" class="btn-chip" id="btnUseOraclePortent">Заменить бросок</button>
+              </div>
+            </div>
+            <div class="oracle-div-row">
+              <button type="button" class="btn-action" id="btnUseDivination">Предсказание</button>
+              <div class="oracle-repeat">
+                <span>Повтор до долгого отдыха:</span>
+                <strong id="oracleRepeatChance">0%</strong>
+                <button type="button" class="btn-tiny" id="btnAddOracleRepeat">+25%</button>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="card">
+          <details class="accordion" open>
+            <summary>Пассивные особенности и предметы</summary>
+            <div class="passive-list" id="passiveFeaturesList"></div>
+          </details>
+        </article>
+      </section>
+
+      <!-- TAB 3: КОЛОДЫ -->
+      <section class="tab-panel" id="tab-decks" data-tab="decks">
+        <article class="card wonder-drawer-card">
+          <div class="card-header-compact">
+            <div>
+              <span class="card-title">🃏 Колода чудес (22 карты)</span>
+              <div class="card-sub">Объявите число карт и тяните по одной (не позже часа после предыдущей)</div>
+            </div>
+          </div>
+
+          <div class="declare-row">
+            <label for="declareCountInput">Объявлено карт:</label>
+            <div class="declare-controls">
+              <button type="button" class="btn-tiny" id="btnDeclareMinus">−</button>
+              <strong id="declareCountVal">1</strong>
+              <button type="button" class="btn-tiny" id="btnDeclarePlus">+</button>
+              <span class="drawn-counter" id="drawnCounterText">Вытянуто: 0 / 1</span>
+            </div>
+          </div>
+
+          <div class="wonder-actions">
+            <button type="button" class="btn-action gold wide" id="btnDrawWonder">Вытянуть случайную карту</button>
+            <button type="button" class="btn-ghost-sm" id="btnResetWonderSession">Сбросить счётчик</button>
+          </div>
+
+          <div class="drawn-card-stage hidden" id="drawnCardStage"></div>
+        </article>
+
+        <article class="card">
+          <div class="card-header-compact">
+            <span class="card-title">📖 Справочник 22 карт</span>
+            <input type="search" id="deckSearchInput" class="search-input" placeholder="Поиск карты или эффекта..." />
+          </div>
+          <div class="wonder-list" id="wonderReferenceList"></div>
+        </article>
+
+        <article class="card">
+          <div class="card-header-compact">
+            <span class="card-title">📜 Журнал сессии</span>
+            <button type="button" class="btn-ghost-sm" id="btnClearLog">Очистить</button>
+          </div>
+          <div class="session-log" id="sessionLogList"></div>
+        </article>
+      </section>
+
+      <!-- TAB 4: ЛИСТ -->
+      <section class="tab-panel" id="tab-sheet" data-tab="sheet">
+        <article class="card">
+          <div class="card-header-compact">
+            <span class="card-title">🎲 Характеристики и спасброски</span>
+            <span class="card-hint">Бонус владения +3</span>
+          </div>
+          <div class="abilities-grid" id="abilitiesGrid"></div>
+        </article>
+
+        <article class="card">
+          <div class="card-header-compact">
+            <span class="card-title">🎯 Навыки (18)</span>
+            <span class="card-hint">П. Восприятие 14</span>
+          </div>
+          <div class="skills-list" id="skillsList"></div>
+        </article>
+
+        <article class="card">
+          <div class="card-header-compact">
+            <span class="card-title">🪙 Кошелёк</span>
+          </div>
+          <div class="coins-grid" id="coinsGrid"></div>
+        </article>
+
+        <article class="card">
+          <details class="accordion" open>
+            <summary>🎒 Снаряжение и настройка (2/3)</summary>
+            <div class="equip-list" id="equipmentList"></div>
+          </details>
+        </article>
+
+        <article class="card">
+          <details class="accordion">
+            <summary>🪪 Внешность, предыстория и владения</summary>
+            <div class="bio-block" id="bioBlock"></div>
+          </details>
+        </article>
+
+        <article class="card">
+          <div class="card-header-compact">
+            <span class="card-title">💾 Сохранение и перенос</span>
+          </div>
+          <div class="backup-actions">
+            <button type="button" class="btn-chip" id="btnExportState">Экспорт JSON</button>
+            <button type="button" class="btn-chip" id="btnImportState">Импорт JSON</button>
+            <button type="button" class="btn-chip danger" id="btnResetAll">Сбросить лист</button>
+          </div>
+          <input type="file" id="importFileInput" accept="application/json" class="hidden" />
+        </article>
+      </section>
+    </main>
+
+    <!-- Bottom Tab Navigation -->
+    <nav class="bottom-nav" aria-label="Разделы">
+      <button type="button" class="nav-btn active" data-target="combat">
+        <span class="nav-icon">❤️</span>
+        <span class="nav-label">Бой</span>
+      </button>
+      <button type="button" class="nav-btn" data-target="abilities">
+        <span class="nav-icon">⚡</span>
+        <span class="nav-label">Умения</span>
+      </button>
+      <button type="button" class="nav-btn" data-target="decks">
+        <span class="nav-icon">🃏</span>
+        <span class="nav-label">Колоды</span>
+      </button>
+      <button type="button" class="nav-btn" data-target="sheet">
+        <span class="nav-icon">📜</span>
+        <span class="nav-label">Лист</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Dice Roll Toast -->
+  <div class="roll-toast hidden" id="rollToast" role="status" aria-live="polite">
+    <div class="roll-toast-inner">
+      <div>
+        <div class="roll-toast-title" id="rollToastTitle">Бросок</div>
+        <div class="roll-toast-detail" id="rollToastDetail"></div>
+      </div>
+      <div class="roll-toast-total" id="rollToastTotal">20</div>
+    </div>
+  </div>
+
+  <!-- Rest Modal -->
+  <div class="modal-backdrop hidden" id="restModal">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2>Отдых и восстановление</h2>
+        <button type="button" class="btn-close" data-close-modal="restModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="rest-section">
+          <h3>☀️ Короткий отдых (1 час)</h3>
+          <p class="ability-desc">Восстанавливает: Второе дыхание (1/1), Всплеск действий (1/1), Очки трюков (4/4).</p>
+          <div class="rest-hd-row">
+            <span>Потратить кость хитов:</span>
+            <button type="button" class="btn-chip heal" id="btnRestHd10">к10+2 (<span id="restHd10Left">5</span>)</button>
+            <button type="button" class="btn-chip heal" id="btnRestHd8">к8+2 (<span id="restHd8Left">1</span>)</button>
+          </div>
+          <label class="checkbox-row">
+            <input type="checkbox" id="chkRechargeOdds" />
+            <span>Потратить 1 кость хитов на перезарядку «Никогда не говорите...»</span>
+          </label>
+          <button type="button" class="btn-action gold wide" id="btnConfirmShortRest">Завершить короткий отдых</button>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="rest-section">
+          <h3>🌙 Долгий отдых (8 часов)</h3>
+          <p class="ability-desc">Восстанавливает: все хиты, половину костей хитов (3 шт.), −1 истощение, спасброски от смерти, Второе дыхание, Всплеск действий, Набор трюков, Высвобождение инкарнации (2/2), «Шансы» (1/1).</p>
+          <label class="checkbox-row">
+            <input type="checkbox" id="chkLongRestDawn" checked />
+            <span>Также наступил рассвет (обновить Разбрасывание карт и Предсказание)</span>
+          </label>
+          <button type="button" class="btn-action echo wide" id="btnConfirmLongRest">Завершить долгий отдых</button>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="rest-section">
+          <h3>🌅 Только рассвет</h3>
+          <p class="ability-desc">Восстанавливает заряды Колоды шулера («Разбрасывание карт») и Колоды оракула («Предсказание»).</p>
+          <button type="button" class="btn-action wide" id="btnConfirmDawn">Наступил рассвет</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Portrait Modal -->
+  <div class="modal-backdrop hidden" id="portraitModal">
+    <div class="modal-sheet portrait-sheet">
+      <div class="modal-header">
+        <h2>Экафлип — Рыцарь Эха</h2>
+        <button type="button" class="btn-close" data-close-modal="portraitModal">✕</button>
+      </div>
+      <div class="portrait-full-wrap">
+        <img src="./portrait.jpg" alt="Портрет Экафлипа" class="portrait-full-img" />
+      </div>
+    </div>
+  </div>
+
+  <!-- Generic Info / Input Modal -->
+  <div class="modal-backdrop hidden" id="dialogModal">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 id="dialogTitle">Информация</h2>
+        <button type="button" class="btn-close" data-close-modal="dialogModal">✕</button>
+      </div>
+      <div class="modal-body" id="dialogBody"></div>
+    </div>
+  </div>
+
+  <script src="./character-data.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
